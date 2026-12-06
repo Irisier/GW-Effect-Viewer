@@ -54,6 +54,23 @@
     background:var(--fill2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3-3 3 3M3 7.5l3 3 3-3' stroke='%23ebebf5' stroke-opacity='.6' stroke-width='1.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center/12px; }
   #prof { width:100%; height:36px; margin-top:8px; border-radius:12px; padding:0 30px 0 12px; font-size:15px; }
   select option { background:#1c1c1e; color:#fff; }
+  /* pop-up menu for <select> (iPadOS/macOS style instead of the browser's own list) */
+  .pop { position:fixed; z-index:60; min-width:180px; max-width:min(440px, calc(100vw - 16px)); border-radius:16px; padding:5px; overflow-y:auto; overscroll-behavior:contain;
+    animation:popIn .22s cubic-bezier(.2,.9,.3,1.15); scrollbar-width:thin; }
+  .pop.up { transform-origin:bottom center; } .pop.down { transform-origin:top center; }
+  @keyframes popIn { from { transform:scale(.9); opacity:0; } to { transform:none; opacity:1; } }
+  .pop > * { position:relative; z-index:1; }
+  .pop .po { display:block; width:100%; text-align:left; background:transparent; border:0; color:var(--label); font:inherit; font-size:15px;
+    min-height:34px; padding:7px 14px 7px 32px; border-radius:10px; cursor:pointer; position:relative; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pop .po small { color:var(--label2); font-size:13px; margin-left:4px; }
+  .pop .po.act { background:var(--tint); color:#fff; }
+  .pop .po.act small { color:rgba(255,255,255,.8); }
+  .pop .po.on::before { content:""; position:absolute; left:10px; top:50%; width:14px; height:14px; margin-top:-7px; background:currentColor;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.3 12.6a1 1 0 01-.74-.33L2.3 8.7a1 1 0 111.48-1.35l2.5 2.74 5.95-6.97a1 1 0 111.52 1.3l-6.7 7.84a1 1 0 01-.75.34z'/%3E%3C/svg%3E") center/contain no-repeat;
+    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.3 12.6a1 1 0 01-.74-.33L2.3 8.7a1 1 0 111.48-1.35l2.5 2.74 5.95-6.97a1 1 0 111.52 1.3l-6.7 7.84a1 1 0 01-.75.34z'/%3E%3C/svg%3E") center/contain no-repeat; }
+  .pop .po.on:not(.act)::before { background:var(--tint); }
+  .pop .psep { height:.5px; background:var(--sep); margin:4px 10px; }
+  select.open { box-shadow:0 0 0 3px rgba(10,132,255,.35); }
   .hint { color:var(--label2); font-size:13px; margin-top:8px; }
   #count { margin:10px 2px 0; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--label3); font-weight:600; }
   #list { overflow-y:auto; flex:1; padding:0 8px 10px; position:relative; z-index:1; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.18) transparent; overscroll-behavior:contain; }
@@ -193,10 +210,10 @@
     <h1>Effects</h1>
     <div class="search"><svg><use href="#i-search"/></svg><input type="search" id="q" placeholder="Skill name or effect no." autocomplete="off"></div>
     <select id="prof">
-      <option value="">All professions</option><option value="1">Warrior</option><option value="2">Ranger</option><option value="3">Monk</option>
+      <option value="">All professions</option><option value="1" data-sep="1">Warrior</option><option value="2">Ranger</option><option value="3">Monk</option>
       <option value="4">Necromancer</option><option value="5">Mesmer</option><option value="6">Elementalist</option>
       <option value="7">Assassin</option><option value="8">Ritualist</option><option value="9">Paragon</option><option value="10">Dervish</option>
-      <option value="0">No profession (common, PvE, monsters)</option><option value="m">Mission complete (screen animation)</option><option value="r">Rank emotes (/rank, Zaishen …)</option><option value="x">Not used by skills (emotes, rewards, world …)</option></select>
+      <option value="0" data-sep="1">No profession (common, PvE, monsters)</option><option value="m" data-sep="1">Mission complete (screen animation)</option><option value="r">Rank emotes (/rank, Zaishen …)</option><option value="x">Not used by skills (emotes, rewards, world …)</option></select>
     <div id="count"></div>
   </div>
   <div id="list"></div>
@@ -232,10 +249,10 @@
 <aside id="right" class="glass"><div class="grabber" id="grab"></div><div id="rightIn"><div class="hint">Select an effect.</div></div></aside>
 
 <!-- ?v=… makes the browser load new data files after an update instead of an old cached copy -->
-<script src="three-bundle.js?v=20261206-2010"></script>
-<script src="fxdata.js?v=20261206-2010"></script>
-<script src="fxtex.js?v=20261206-2010"></script>
-<script src="fxicons.js?v=20261206-2010"></script>
+<script src="three-bundle.js?v=20261206-2040"></script>
+<script src="fxdata.js?v=20261206-2040"></script>
+<script src="fxtex.js?v=20261206-2040"></script>
+<script src="fxicons.js?v=20261206-2040"></script>
 <script>
 const SLOT = ['Caster – overhead','Caster – on body','Target – on body','Target – overhead','Projectile 1','Projectile 2'];
 const $ = s => document.querySelector(s);
@@ -503,7 +520,7 @@ const GWSND = { d: {}, add(o) { Object.assign(this.d, o); } };
 const sndLoads = {};
 function loadSndChunk(k) {
   if (!sndLoads[k]) sndLoads[k] = new Promise(res => { const sc = document.createElement('script');
-    sc.src = `sounds/snd${String(k).padStart(2, '0')}.js?v=20261206-2010`; sc.onload = res; sc.onerror = () => { $('#msg').textContent = 'Sound data not found – is the "sounds" folder next to index.html?'; res(); }; document.head.appendChild(sc); });
+    sc.src = `sounds/snd${String(k).padStart(2, '0')}.js?v=20261206-2040`; sc.onload = res; sc.onerror = () => { $('#msg').textContent = 'Sound data not found – is the "sounds" folder next to index.html?'; res(); }; document.head.appendChild(sc); });
   return sndLoads[k];
 }
 function preloadSounds(e) { if (!e || !e.sd) return Promise.resolve();
@@ -925,6 +942,57 @@ resize(); renderList(); setPlayBtn(); loop();
 const start = +location.hash.slice(1) || FX.find(e => e.n === 807)?.n || FX[0].n;
 show(start);
 window.addEventListener('hashchange', () => { const n = +location.hash.slice(1); if (n && n !== selected) show(n); });
+
+// ---------- pop-up menus for the <select> elements (Apple-style instead of the browser's native list) ----------
+(function () {
+  let pop = null, src = null, items = [], act = -1;
+  function label(o) {   // "Name (detail)" -> name plus a dimmed detail
+    const m = o.textContent.match(/^(.*?)\s*(\(.*\))$/);
+    return m ? `${m[1]}<small>${m[2].slice(1, -1)}</small>` : o.textContent;
+  }
+  function setAct(i) { if (items[act]) items[act].classList.remove('act'); act = i; if (items[act]) { items[act].classList.add('act'); items[act].scrollIntoView({ block: 'nearest' }); } }
+  function close() { if (!pop) return; pop.remove(); pop = null; if (src) { src.classList.remove('open'); src.focus({ preventScroll: true }); } src = null; items = []; act = -1; }
+  function choose(o) { const s = src; close(); if (s.value !== o.value) { s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); } }
+  function open(sel) {
+    close(); src = sel; sel.classList.add('open');
+    pop = document.createElement('div'); pop.className = 'pop glass'; pop.setAttribute('role', 'listbox');
+    [...sel.options].forEach(o => {
+      if (o.dataset.sep) { const d = document.createElement('div'); d.className = 'psep'; pop.appendChild(d); }
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'po' + (o.selected ? ' on' : ''); b.setAttribute('role', 'option');
+      b.innerHTML = label(o); b.title = o.textContent;
+      b.addEventListener('click', () => choose(o)); b.addEventListener('pointermove', () => setAct(items.indexOf(b)));
+      pop.appendChild(b); items.push(b);
+    });
+    document.body.appendChild(pop);
+    // place it like a pop-up button: below the control, or above when there is no room (speed menu in the bottom bar)
+    const r = sel.getBoundingClientRect(), vh = innerHeight, vw = innerWidth, m = 8;
+    pop.style.minWidth = Math.max(180, r.width) + 'px';
+    const h = pop.scrollHeight, below = vh - r.bottom - m, above = r.top - m, up = below < Math.min(h, 260) && above > below;
+    pop.style.maxHeight = Math.max(120, Math.min(h + 2, up ? above - 6 : below - 6)) + 'px';
+    pop.classList.add(up ? 'up' : 'down');
+    const w = pop.offsetWidth; pop.style.left = Math.min(Math.max(m, r.left), vw - w - m) + 'px';
+    if (up) pop.style.top = (r.top - 6 - pop.offsetHeight) + 'px'; else pop.style.top = (r.bottom + 6) + 'px';
+    setAct(sel.selectedIndex);
+  }
+  document.querySelectorAll('select').forEach(sel => {
+    sel.addEventListener('mousedown', ev => { ev.preventDefault(); if (src === sel) close(); else { sel.focus({ preventScroll: true }); open(sel); } });
+    sel.addEventListener('keydown', ev => {
+      if (pop) return;
+      if (ev.key === 'Enter' || ev.key === ' ' || (ev.altKey && ev.key === 'ArrowDown')) { ev.preventDefault(); open(sel); }
+    });
+  });
+  document.addEventListener('keydown', ev => {
+    if (!pop) return;
+    if (ev.key === 'Escape') { ev.preventDefault(); close(); }
+    else if (ev.key === 'ArrowDown') { ev.preventDefault(); setAct(Math.min(items.length - 1, act + 1)); }
+    else if (ev.key === 'ArrowUp') { ev.preventDefault(); setAct(Math.max(0, act - 1)); }
+    else if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (items[act]) items[act].click(); }
+    else if (ev.key === 'Tab') close();
+  }, true);
+  document.addEventListener('pointerdown', ev => { if (pop && !pop.contains(ev.target) && ev.target !== src) close(); }, true);
+  addEventListener('resize', close); addEventListener('blur', close);
+  document.addEventListener('scroll', ev => { if (pop && !pop.contains(ev.target)) close(); }, true);
+})();
 </script>
 </body>
 </html>
