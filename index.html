@@ -249,10 +249,10 @@
 <aside id="right" class="glass"><div class="grabber" id="grab"></div><div id="rightIn"><div class="hint">Select an effect.</div></div></aside>
 
 <!-- ?v=… makes the browser load new data files after an update instead of an old cached copy -->
-<script src="three-bundle.js?v=20261206-2040"></script>
-<script src="fxdata.js?v=20261206-2040"></script>
-<script src="fxtex.js?v=20261206-2040"></script>
-<script src="fxicons.js?v=20261206-2040"></script>
+<script src="three-bundle.js?v=20261206-2105"></script>
+<script src="fxdata.js?v=20261206-2105"></script>
+<script src="fxtex.js?v=20261206-2105"></script>
+<script src="fxicons.js?v=20261206-2105"></script>
 <script>
 const SLOT = ['Caster – overhead','Caster – on body','Target – on body','Target – overhead','Projectile 1','Projectile 2'];
 const $ = s => document.querySelector(s);
@@ -398,6 +398,18 @@ function addEnvReflection(mat, envTex, geo) {
   };
   mat.customProgramCacheKey = () => 'envRefl';
 }
+function addLighting(mat, geo) {   // mission-complete screens: GmQuestComplete.cpp lights the model (white directional light + ambient 0.5)
+  geo.computeVertexNormals();
+  const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey ? mat.customProgramCacheKey() : '';
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    // light direction (1,-1,1) in GW coordinates = (1,-1,-1) in the viewer; D3D lighting: ambient + diffuse * max(N·-L, 0), clamped
+    sh.vertexShader = 'varying float vLit;\n' + sh.vertexShader.replace('#include <fog_vertex>',
+      '#include <fog_vertex>\n  vec3 nW = normalize(mat3(modelMatrix) * normal);\n  vLit = clamp(0.5 + max(dot(nW, normalize(vec3(-1.0, 1.0, 1.0))), 0.0), 0.0, 1.0);');
+    sh.fragmentShader = 'varying float vLit;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vLit;');
+  };
+  mat.customProgramCacheKey = () => key + 'lit';
+}
 function blendOf(bm, am) {
   if (isShd(bm, am) && shaderMode === 0 && blendMode === 0) bm = 1;
   if (blendMode === 1) return { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, alphaTest: 0 };
@@ -520,7 +532,7 @@ const GWSND = { d: {}, add(o) { Object.assign(this.d, o); } };
 const sndLoads = {};
 function loadSndChunk(k) {
   if (!sndLoads[k]) sndLoads[k] = new Promise(res => { const sc = document.createElement('script');
-    sc.src = `sounds/snd${String(k).padStart(2, '0')}.js?v=20261206-2040`; sc.onload = res; sc.onerror = () => { $('#msg').textContent = 'Sound data not found – is the "sounds" folder next to index.html?'; res(); }; document.head.appendChild(sc); });
+    sc.src = `sounds/snd${String(k).padStart(2, '0')}.js?v=20261206-2105`; sc.onload = res; sc.onerror = () => { $('#msg').textContent = 'Sound data not found – is the "sounds" folder next to index.html?'; res(); }; document.head.appendChild(sc); });
   return sndLoads[k];
 }
 function preloadSounds(e) { if (!e || !e.sd) return Promise.resolve();
@@ -569,12 +581,27 @@ function playFile(id, vol = 1, rate = 1) {
   active.push(a); a.play().catch(() => {});
   return a;
 }
+function playSid(sid) {
+  const S = SND[sid]; if (!S) return;
+  for (const [idx, vol, pitch] of runSoundScript(S[0])) if (S[1][idx]) playFile(S[1][idx], vol / 100, pitch / 100);
+}
+// Sound events from the model's animation (FA1: per sequence a list of [time, sound]); they fire when the timeline passes them.
+// Effects without such a list play their sounds once at the start.
+let sndT = null;
 function triggerSounds(e) {
-  if (!soundOn || !e || !e.sd) return;
-  for (const sid of e.sd) {
-    const S = SND[sid]; if (!S) continue;
-    for (const [idx, vol, pitch] of runSoundScript(S[0])) if (S[1][idx]) playFile(S[1][idx], vol / 100, pitch / 100);
+  if (!soundOn || !e) return;
+  if (e.se) {
+    for (const sid of e.sd || []) if (!e.se.some(x => x[1] === sid)) playSid(sid);   // sounds without an event: once at the start
+    if (TL) { sndT = tAnim - 1; fireSoundEvents(e, tAnim); }
+    else { const g = sndGen; for (const [t, sid] of e.se) setTimeout(() => { if (g === sndGen && soundOn) playSid(sid); }, t / UNITS * 1000 / speed); }
+    return;
   }
+  if (e.sd) for (const sid of e.sd) playSid(sid);
+}
+function fireSoundEvents(e, t) {
+  if (!e || !e.se || sndT === null) return;
+  if (soundOn) for (const [et, sid] of e.se) if (et > sndT && et <= t) playSid(sid);
+  sndT = t;
 }
 
 // ---------- Particles (GrCloud in Gw.exe: cloud = material, size, lifetime, forces; emitters are attached to bones) ----------
@@ -731,7 +758,7 @@ function stepClouds(dt, emitting) {
 function clearParticles() { clouds.forEach(cl => { cl.P.length = 0; cl.em.forEach(E => { E.acc = 0; E.last = null; }); cl.g.setDrawRange(0, 0); }); }
 
 function buildEffect(e) {
-  stopSounds();
+  stopSounds(); sndT = null;
   if (fxGroup) { scene.remove(fxGroup); fxGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
   fxGroup = new THREE.Group(); parts = [];
   const box = new THREE.Box3(), sbox = new THREE.Box3();
@@ -754,8 +781,10 @@ function buildEffect(e) {
     // opaque models are drawn with back-face culling like in the game; otherwise their inner faces can shine through
     if (m.env && TEX[m.env] && envOn && !m.bm) addEnvReflection(mat, getTex(m.env), g);
     else if (pm && mat.map) unpremultiply(mat);   // (both replace the same shader chunk; env materials are opaque anyway)
+    const lit = !!(e.mc && !B.transparent);
+    if (lit) addLighting(mat, g);
     const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false;
-    const P = { geo: g, attr, mat, env: !!(m.env && envOn && !m.bm), opa: shaderOpa(m.bm, m.am), ct: m.ct, baseColor: mat.color.getHex(), src: Float32Array.from(m.v), g: m.g, center: g.boundingBox.getCenter(new THREE.Vector3()) };
+    const P = { geo: g, attr, mat, env: !!(m.env && envOn && !m.bm) || lit, opa: shaderOpa(m.bm, m.am), ct: m.ct, baseColor: mat.color.getHex(), src: Float32Array.from(m.v), g: m.g, center: g.boundingBox.getCenter(new THREE.Vector3()) };
     if (billboard) { const holder = new THREE.Group(); holder.userData.bill = true; holder.add(mesh); fxGroup.add(holder); P.holder = holder; }
     else fxGroup.add(mesh);
     parts.push(P);
@@ -846,7 +875,7 @@ function show(n) {
     <h3>Textures</h3>
     <div class="card tex">${texIds.map(t => `<div>${TEX[t] ? `<img src="data:image/webp;base64,${TEX[t]}">` : '<img>'}<code>${hex(t)}</code></div>`).join('') || '<span class="hint" style="margin:0">none</span>'}</div>
     ${e.sd ? `<h3>Sounds</h3><div class="card"><div class="snd">${e.sd.map(sid => SND[sid] ? SND[sid][1].map((id, k) => `<button data-s="${id}"><svg><use href="#i-play"/></svg>${hex(id)}</button>`).join('') : '').join('')}</div>
-      <div class="hint">On playback the sound script (${e.sd.map(hex).join(', ')}) randomly picks variant, volume and pitch – as in the game.</div></div>` : ''}
+      <div class="hint">On playback the sound script (${e.sd.map(hex).join(', ')}) randomly picks variant, volume and pitch – as in the game.${e.se ? ` Timed by the animation: ${e.se.map(([t, sid]) => `${hex(sid)} at ${((t - (TL ? TL.t0 : 0)) / UNITS).toFixed(2)} s`).join(', ')}.` : ''}</div></div>` : ''}
     ${e.x ? `<h3>Usage</h3><div class="card notes">${e.l ? `<b style="color:var(--label)">${esc(e.l)}</b><br>` : ''}${esc(e.ld || 'Not used by any skill. The game server triggers this effect directly (e.g. emotes, rewards, items, NPCs or the world).')}</div>` : `<h3>Used by (${e.uc})</h3>
     <ul class="users">${e.u.map(u => `<li>${icon(u[2], 26)}<div>${esc(u[0])}<br><span>${SLOT[u[1]]}${u[3] ? ' · ' + PROFN[u[3]] : ''}</span></div></li>`).join('')}${e.uc > e.u.length ? `<li><span>… ${e.uc - e.u.length} more</span></li>` : ''}</ul>`}
     <h3>Notes</h3>
@@ -882,7 +911,7 @@ $('#bPlay').addEventListener('click', () => { playing = !playing; if (!playing) 
 $('#spd').addEventListener('change', ev => { speed = +ev.target.value; });
 $('#loopc').addEventListener('change', ev => { looping = ev.target.checked; });
 $('#tl').addEventListener('input', ev => { if (!TL) return; playing = false; stopSounds(); clearParticles(); setPlayBtn();
-  tAnim = TL.t0 + (TL.t1 - TL.t0) * ev.target.value / 1000; applyAnim(tAnim); updTime(); });
+  tAnim = TL.t0 + (TL.t1 - TL.t0) * ev.target.value / 1000; if (sndT !== null) sndT = tAnim; applyAnim(tAnim); updTime(); });
 function setPlayBtn() { const b = $('#bPlay'); b.innerHTML = `<svg><use href="#i-${playing ? 'pause' : 'play'}"/></svg>`; b.setAttribute('aria-label', playing ? 'Pause' : 'Play'); }
 function updTime() { if (!TL) return; const d = TL.t1 - TL.t0;
   $('#tl').value = Math.round((tAnim - TL.t0) / d * 1000); $('#tl').style.setProperty('--p', ((tAnim - TL.t0) / d * 100).toFixed(2) + '%'); $('#tt').textContent = `${((tAnim - TL.t0) / UNITS).toFixed(2)} / ${(d / UNITS).toFixed(2)} s`; }
@@ -910,6 +939,7 @@ function loop() {
   }
   if (TL && playing) {
     tAnim += dt * UNITS * speed;
+    fireSoundEvents(current, Math.min(tAnim, TL.t1));
     if (tAnim > TL.t1) { if (looping) { tAnim = TL.t0 + (tAnim - TL.t1) % Math.max(1, TL.t1 - TL.t0); stopSounds(); triggerSounds(current); } else { tAnim = TL.t1; playing = false; setPlayBtn(); } }
     applyAnim(tAnim); updTime();
   } else if (anim && anim.hasBB && billboardOn) applyAnim(tAnim);
