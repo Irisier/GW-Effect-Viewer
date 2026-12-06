@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Guild Wars – Effekt-Viewer (lokal)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#100f0d; --panel:#1c1915; --panel2:#25211c; --line:#38322a; --text:#e8e1d3; --muted:#a39a89; --gold:#d8b35a; --accent:#c9893a; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  body { display:grid; grid-template-columns: 300px 1fr 320px; grid-template-rows: 100%; }
+  #left, #right { background:var(--panel); overflow-y:auto; }
+  #left { border-right:1px solid var(--line); display:flex; flex-direction:column; }
+  #right { border-left:1px solid var(--line); padding:16px; }
+  .top { padding:14px 14px 10px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--panel); }
+  h1 { font-size:15px; margin:0 0 8px; font-weight:600; }
+  input[type=search] { width:100%; background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 9px; font:inherit; }
+  .hint { color:var(--muted); font-size:12px; margin-top:6px; }
+  #list { overflow-y:auto; flex:1; }
+  .item { padding:7px 14px; border-bottom:1px solid #2a251f; cursor:pointer; }
+  .item:hover { background:var(--panel2); }
+  .item.sel { background:#2f2920; box-shadow: inset 3px 0 0 var(--gold); }
+  .item b { font-weight:600; }
+  .item .s { color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #view { position:relative; }
+  canvas { display:block; width:100%; height:100%; }
+  #toolbar { position:absolute; left:12px; top:12px; display:flex; gap:6px; flex-wrap:wrap; }
+  #toolbar button, #toolbar label { background:rgba(28,25,21,.85); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 9px; font:inherit; font-size:12.5px; cursor:pointer; display:flex; gap:5px; align-items:center; }
+  #toolbar button.on { border-color:var(--gold); color:var(--gold); }
+  #anim { position:absolute; left:12px; right:12px; bottom:40px; display:flex; gap:8px; align-items:center; background:rgba(28,25,21,.85); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:12.5px; }
+  #anim button, #anim select { background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:3px 9px; font:inherit; cursor:pointer; }
+  #anim input[type=range] { flex:1; accent-color: var(--gold); }
+  #anim .t { font-family:Consolas,monospace; color:var(--gold); min-width:92px; text-align:right; }
+  #msg { position:absolute; left:12px; bottom:12px; color:var(--muted); font-size:12px; background:rgba(16,15,13,.7); padding:4px 8px; border-radius:6px; }
+  h2 { margin:0 0 2px; font-size:16px; }
+  h3 { font-size:12px; letter-spacing:.6px; text-transform:uppercase; color:var(--muted); margin:16px 0 6px; }
+  code { font-family:Consolas,monospace; font-size:12px; color:var(--gold); }
+  .tex { display:flex; flex-wrap:wrap; gap:6px; }
+  .tex div { width:64px; text-align:center; font-size:10.5px; color:var(--muted); }
+  .tex img { width:64px; height:64px; object-fit:contain; background:#000; border:1px solid var(--line); border-radius:4px; display:block; }
+  ul.users { margin:0; padding-left:18px; font-size:13px; }
+  ul.users li span { color:var(--muted); font-size:11.5px; }
+  .ic { width:32px; height:32px; flex:none; border-radius:4px; background-color:#222; background-size:calc(var(--c) * 32px) auto; }
+  .ic.s24 { width:24px; height:24px; background-size:calc(var(--c) * 24px) auto; }
+  .item { display:flex; gap:9px; align-items:center; }
+  .item > div { min-width:0; flex:1; }
+  ul.users { list-style:none; padding-left:0; }
+  ul.users li { display:flex; gap:8px; align-items:center; margin:4px 0; }
+  .snd button { background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:3px 8px; margin:0 6px 6px 0; font:12px Consolas,monospace; cursor:pointer; }
+  .snd button:hover { border-color:var(--gold); color:var(--gold); }
+  footer { font-size:11px; color:var(--muted); margin-top:20px; border-top:1px solid var(--line); padding-top:10px; }
+  footer a { color:var(--accent); }
+</style>
+</head>
+<body>
+<div id="left">
+  <div class="top">
+    <h1>Effekt-Viewer</h1>
+    <input type="search" id="q" placeholder="Skill-Name oder Effekt-Nr. …" autofocus>
+    <div class="hint" id="count"></div>
+  </div>
+  <div id="list"></div>
+</div>
+<div id="view">
+  <div id="toolbar">
+    <button id="bAdd" class="on" title="Mischmodus: wie in der Datei / alles additiv / alles normal">Mischung: Datei</button>
+    <button id="bShd" title="Shader-Masken (AMAT ohne eigene Mischung): gedämpft / ausblenden / deckend wie in der Datei">Shader-Masken: gedämpft</button>
+    <button id="bGrid" class="on">Boden &amp; Maßstab</button>
+    <button id="bBB" class="on" title="Ausrichtung zur Kamera laut Datei (Knochen-Flags)">Kamera-Ausrichtung</button>
+    <button id="bBill" title="Zusätzlich alle übrigen Flächen zur Kamera drehen">Alle zur Kamera</button>
+    <button id="bSpin">Drehen</button>
+    <button id="bAnim" class="on" title="Animation aus der Datei abspielen">Animation</button>
+    <button id="bCol" class="on" title="Farb- und Transparenzverläufe aus der Datei">Farbverlauf</button>
+    <button id="bPart" class="on" title="Partikel-Wolken aus der Datei (Annäherung)">Partikel</button>
+    <button id="bSnd" class="on" title="Sounds des Effekts abspielen">Ton</button>
+    <button id="bReset">Ansicht zurücksetzen</button>
+  </div>
+  <div id="anim" hidden>
+    <button id="bPlay">❚❚ Pause</button>
+    <input type="range" id="tl" min="0" max="1000" value="0">
+    <span class="t" id="tt"></span>
+    <select id="spd"><option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+    <label><input type="checkbox" id="loopc" checked> Schleife</label>
+  </div>
+  <div id="msg">Linke Maustaste: drehen · Rechte: verschieben · Mausrad: Zoom</div>
+</div>
+<div id="right"><div class="hint">Effekt links auswählen.</div></div>
+
+<script src="three-bundle.js"></script>
+<script src="fxdata.js"></script>
+<script src="fxtex.js"></script>
+<script src="fxicons.js"></script>
+<script>
+const SLOT = ['Wirker – über dem Kopf','Wirker – am Körper','Ziel – am Körper','Ziel – über dem Kopf','Projektil 1','Projektil 2'];
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+(function () { const st = document.createElement('style'); st.textContent = `.ic{background-image:url(data:image/webp;base64,${ICO.img})} :root{--c:${ICO.c}}`; document.head.appendChild(st); })();
+function icon(id, size = 32) {
+  const k = ICO.m[id]; if (k === undefined) return `<span class="ic${size === 24 ? ' s24' : ''}"></span>`;
+  return `<span class="ic${size === 24 ? ' s24' : ''}" style="background-position:-${(k % ICO.c) * size}px -${Math.floor(k / ICO.c) * size}px"></span>`;
+}
+const hex = n => '0x' + n.toString(16).toUpperCase();
+
+// ---------- Liste ----------
+let selected = null;
+function renderList() {
+  const q = $('#q').value.trim().toLowerCase();
+  const list = FX.filter(e => !q || String(e.n) === q || hex(e.f).toLowerCase() === q ||
+                               e.u.some(u => u[0].toLowerCase().includes(q)));
+  $('#count').textContent = `${list.length} von ${FX.length} Effekten`;
+  $('#list').innerHTML = list.slice(0, 800).map(e =>
+    `<div class="item${selected===e.n?' sel':''}" data-n="${e.n}">${icon(e.u[0] ? e.u[0][2] : -1)}<div><b>Effekt ${e.n}</b> <code>${hex(e.f)}</code>
+       <div class="s">${e.m.length ? esc(e.u.slice(0,3).map(u=>u[0]).join(', ')) + (e.uc>3?` +${e.uc-3}`:'') : (e.p ? '(nur Partikel) ' + esc(e.u.slice(0,2).map(u=>u[0]).join(', ')) : e.beam ? '(Strahl) ' + esc(e.u[0] ? e.u[0][0] : '') : '(leer)')}</div></div></div>`).join('');
+}
+$('#list').addEventListener('click', ev => { const it = ev.target.closest('.item'); if (it) show(+it.dataset.n); });
+$('#q').addEventListener('input', renderList);
+
+// ---------- 3D ----------
+const view = $('#view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+view.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0c0b0a);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.5, 5000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+const helpers = new THREE.Group();
+const grid = new THREE.GridHelper(200, 20, 0x4a4234, 0x2a251f); helpers.add(grid);
+// Maßstab: Säule in ungefährer Charaktergröße (~100 Einheiten)
+const pole = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 100, 16, 1, true),
+  new THREE.MeshBasicMaterial({ color: 0x5a5040, wireframe: true, transparent: true, opacity: .35 }));
+pole.position.y = 50; helpers.add(pole);
+scene.add(helpers);
+
+const texCache = {};
+function getTex(id) {
+  if (!id || !TEX[id]) return null;
+  if (!texCache[id]) {
+    const img = new Image(); img.src = 'data:image/webp;base64,' + TEX[id];
+    const t = new THREE.Texture(img);
+    img.onload = () => { t.needsUpdate = true; };
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    texCache[id] = t;
+  }
+  return texCache[id];
+}
+
+let beam = null;
+function stepBeam(dt) {
+  if (!beam) return;
+  const { B, g } = beam, n = B.seg, arr = g.attributes.position.array;
+  beam.tt += dt;
+  if (beam.tt > 0.05 || !beam.init) { beam.tt = 0; beam.init = true; for (let i = 1; i < n; i++) { beam.jit[i*2] = (Math.random() - .5) * 2 * B.jit; beam.jit[i*2+1] = (Math.random() - .5) * 2 * B.jit; } }
+  const a = new THREE.Vector3(...B.a), b = new THREE.Vector3(...B.b), d = b.clone().sub(a);
+  camera.getWorldDirection(_dirv); const side = d.clone().cross(_dirv).normalize().multiplyScalar(B.w / 2);
+  for (let i = 0; i <= n; i++) { const p = a.clone().addScaledVector(d, i / n); p.y += beam.jit[i*2]; p.addScaledVector(side.clone().normalize(), beam.jit[i*2+1]);
+    arr.set([p.x - side.x, p.y - side.y, p.z - side.z, p.x + side.x, p.y + side.y, p.z + side.z], i * 6); }
+  g.attributes.position.needsUpdate = true;
+}
+let blendMode = 0;   // 0 = wie in der Datei, 1 = alles additiv, 2 = alles normal
+// Mischmodus laut Material-Byte, Bits 7..6: 0 = deckend, 1 = additiv, 2 = Alpha-Mischung, 3 = additiv mit Alpha
+// (aus den Daten belegt: 1 nur mit Farb-Verläufen und Texturen ohne Alpha, 2 nur mit Alpha-Verläufen, 3 mit beidem)
+// AMAT-Shader-Materialien (am): Mischung aus den TECH/PASS-Renderstates der AMAT-Datei. Ohne eigene States sind es
+// Masken/Graustufen für einen Pixel-Shader, den der Viewer nicht nachbildet -> standardmäßig gedämpft additiv.
+let shaderMode = 0;  // 0 = gedämpft, 1 = ausblenden, 2 = wie Datei (deckend)
+const SHADER_OPA = 0.35;
+// am = 2: Hitzeflimmern/Verzerrung (Textur-Stufe mit DuDv-Bumpmap V8U8): im Spiel unsichtbar bis auf das Flimmern des Hintergrunds.
+const isShd = (bm, am) => am === 2 || (am && bm === 0);
+function shaderOpa(bm, am) { return isShd(bm, am) && shaderMode === 0 ? (am === 2 ? 0.12 : SHADER_OPA) : 1; }
+function shaderHidden(bm, am) { return isShd(bm, am) && shaderMode === 1; }
+function blendOf(bm, am) {
+  if (isShd(bm, am) && shaderMode === 0 && blendMode === 0) bm = 1;
+  if (blendMode === 1) return { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, alphaTest: 0 };
+  if (blendMode === 2) return { blending: THREE.NormalBlending, transparent: true, depthWrite: false, alphaTest: 0 };
+  switch (bm === undefined ? 1 : bm) {
+    case 0: return { blending: THREE.NoBlending, transparent: false, depthWrite: true, alphaTest: 0.5 };
+    case 2: return { blending: THREE.NormalBlending, transparent: true, depthWrite: false, alphaTest: 0.004 };
+    default: return { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, alphaTest: 0 };
+  }
+}
+let billboardOn = true, additive = true, billboard = false, spin = false, animOn = true;
+let fxGroup = null, parts = [];
+// ---------- Animation (Chunk 0xFA1, Parser aus dem GWMB) ----------
+const UNITS = 100000;              // Zeiteinheiten pro Sekunde
+let anim = null, TL = null, colorOn = true, tAnim = 0, playing = true, speed = 1, looping = true;
+const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
+function keyIdx(k, stride, t) {      // letzter Key mit Zeit <= t
+  const n = k.length / stride; if (t <= k[0]) return [0, 0, 0]; if (t >= k[(n - 1) * stride]) return [n - 1, n - 1, 0];
+  let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (k[m * stride] <= t) lo = m; else hi = m; }
+  const ta = k[lo * stride], tb = k[hi * stride]; return [lo, hi, tb > ta ? (t - ta) / (tb - ta) : 0];
+}
+function vec(k, t, def, out) {
+  if (!k) return out.copy(def);
+  const [a, b, f] = keyIdx(k, 4, t);
+  out.set(k[a*4+1], k[a*4+2], k[a*4+3]); _v2.set(k[b*4+1], k[b*4+2], k[b*4+3]); return out.lerp(_v2, f);
+}
+function quat(k, t, out) {
+  if (!k) return out.identity();
+  const [a, b, f] = keyIdx(k, 5, t);
+  out.set(k[a*5+1], k[a*5+2], k[a*5+3], k[a*5+4]); _q2.set(k[b*5+1], k[b*5+2], k[b*5+3], k[b*5+4]);
+  if (out.dot(_q2) < 0) _q2.set(-_q2.x, -_q2.y, -_q2.z, -_q2.w);
+  return out.slerp(_q2, f).normalize();
+}
+const ZERO = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1);
+const _bbQ = new THREE.Quaternion(), _bbQ2 = new THREE.Quaternion(), _m4 = new THREE.Matrix4(), _dir = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+function billboardQuats() {
+  // Wie Gw.exe (MdlAnim): Knochen mit Flag 0x40000000 drehen sich voll zur Kamera,
+  // mit 0x80000000 nur um die senkrechte Achse. Rechnung im Raum der Effektgruppe.
+  camera.getWorldDirection(_dir);
+  if (fxGroup) _dir.applyQuaternion(_bbQ2.copy(fxGroup.quaternion).invert());
+  _m4.lookAt(_dir.clone().negate(), ZERO, _up); _bbQ.setFromRotationMatrix(_m4);
+  const h = new THREE.Vector3(-_dir.x, 0, -_dir.z); if (h.lengthSq() < 1e-8) h.set(0, 0, 1);
+  _m4.lookAt(h, ZERO, _up); _bbQ2.setFromRotationMatrix(_m4);
+  return [_bbQ, _bbQ2];
+}
+function evalBones(a, t) {
+  const BBQ = a.hasBB ? billboardQuats() : null;
+  // Hierarchisch wie GWMB/Spiel: Kind = Eltern-Pos + Eltern-Rot * (Bind-Offset + Delta); Rot multipliziert.
+  // Skalierung (von GWMB nicht ausgewertet) wird hier zusätzlich vererbt.
+  const B = a.b, n = B.length;
+  if (!a._wp) { a._wp = B.map(() => new THREE.Vector3()); a._wr = B.map(() => new THREE.Quaternion()); a._ws = B.map(() => new THREE.Vector3()); a._base = B.map(b => new THREE.Vector3(...b.o)); }
+  const pos = new THREE.Vector3(), rot = new THREE.Quaternion(), sc = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    const b = B[i]; vec(b.P, t, ZERO, pos); quat(b.R, t, rot); vec(b.S, t, ONE, sc);
+    const p = b.p;
+    if (p < 0 || p >= i) {
+      a._wp[i].copy(a._base[i]).add(pos); a._wr[i].copy(rot); a._ws[i].copy(sc);
+      if (b.bb && billboardOn) a._wr[i].copy(b.bb >= 2 ? BBQ[1] : BBQ[0]);
+    } else {
+      _v.copy(a._base[i]).sub(a._base[p]).add(pos).multiply(a._ws[p]).applyQuaternion(a._wr[p]);
+      a._wp[i].copy(a._wp[p]).add(_v);
+      a._wr[i].copy(a._wr[p]).multiply(rot);
+      if (b.bb && billboardOn) a._wr[i].copy(b.bb >= 2 ? BBQ[1] : BBQ[0]);   // Drehung ersetzt, Größe bleibt
+      a._ws[i].copy(a._ws[p]).multiply(sc);
+    }
+  }
+}
+function boneOf(a, g) { return a.out.length ? (a.out[g] ?? 0) : g; }
+function colAt(ct, t, out) {      // Farbe/Alpha (RGBA 0..255) zum Zeitpunkt t
+  const k = ct.t, v = ct.v, n = k.length;
+  let i = 0; while (i < n - 1 && k[i + 1] <= t) i++;
+  let f = 0, j = i;
+  if (t > k[i] && i < n - 1) { j = i + 1; f = (t - k[i]) / Math.max(1, k[j] - k[i]); }
+  for (let c = 0; c < 4; c++) out[c] = (v[i*4+c] * (1 - f) + v[j*4+c] * f) / 255;
+  return out;
+}
+const _c4 = [0, 0, 0, 0];
+function applyColors(t) {
+  for (const P of parts) {
+    const m = P.mat;
+    if (colorOn && TL && P.ct) { colAt(P.ct, t, _c4); m.color.setRGB(_c4[0], _c4[1], _c4[2], THREE.SRGBColorSpace); m.opacity = _c4[3] * P.opa; }
+    else { m.color.setHex(P.baseColor); m.opacity = P.opa; }
+  }
+}
+function applyAnim(t) {
+  applyColors(t);
+  if (!anim) return;
+  evalBones(anim, t);
+  for (const P of parts) {
+    const arr = P.attr.array, src = P.src;
+    for (let i = 0, n = src.length / 3; i < n; i++) {
+      const bi = Math.min(boneOf(anim, P.g ? P.g[i] : 0), anim.b.length - 1);
+      _v.set(src[i*3], src[i*3+1], src[i*3+2]).sub(anim._base[bi]).multiply(anim._ws[bi]).applyQuaternion(anim._wr[bi]).add(anim._wp[bi]);
+      arr[i*3] = _v.x; arr[i*3+1] = _v.y; arr[i*3+2] = _v.z;
+    }
+    if (P.holder) {  // Billboard: um den aktuellen Mittelpunkt drehen
+      _v2.set(0, 0, 0); const n = arr.length / 3;
+      for (let i = 0; i < n; i++) { _v2.x += arr[i*3]; _v2.y += arr[i*3+1]; _v2.z += arr[i*3+2]; }
+      _v2.divideScalar(n || 1); P.holder.position.copy(_v2);
+      for (let i = 0; i < n; i++) { arr[i*3] -= _v2.x; arr[i*3+1] -= _v2.y; arr[i*3+2] -= _v2.z; }
+    }
+    P.attr.needsUpdate = true; P.geo.computeBoundingSphere();
+  }
+}
+function resetStatic() {   // Ausgangsform ohne Animation
+  for (const P of parts) {
+    P.attr.array.set(P.src);
+    if (P.holder) { const c = P.center; P.holder.position.copy(c); const a = P.attr.array; for (let i = 0; i < a.length; i += 3) { a[i] -= c.x; a[i+1] -= c.y; a[i+2] -= c.z; } }
+    P.attr.needsUpdate = true; P.geo.computeBoundingSphere();
+  }
+}
+// ---------- Sound (Typ-8-Datei: kleines Stack-Programm, das Sounds auswählt) ----------
+const SOUND_DIR = '../gwdat_sounds_out/';
+let soundOn = true, active = [];
+function runSoundScript(bc) {
+  // Opcodes laut Interpreter in Gw.exe (SndScript.cpp): 02 push u32, 00 n load var, 01 n store var, 06 gleich, 07 springe wenn 0,
+  // 09 springe, 0c Zufallszahl [a..b], 0f Lautstärke %, 10 Tonhöhe %, 0d Sound abspielen, 0a Ende.
+  const d = Uint8Array.from(atob(bc), c => c.charCodeAt(0)), dv = new DataView(d.buffer);
+  const st = [], v = {}, plays = []; let i = 0, vol = 100, pitch = 100, steps = 0;
+  const pop = () => st.length ? st.pop() : 0;
+  while (i < d.length && steps++ < 5000) {
+    const op = d[i++];
+    switch (op) {
+      case 0x02: st.push(dv.getUint32(i, true)); i += 4; break;
+      case 0x00: st.push(v[d[i++]] || 0); break;
+      case 0x01: v[d[i++]] = st.length ? st[st.length - 1] : 0; break;   // speichern, ohne zu entfernen
+      case 0x03: pop(); break;
+      case 0x04: { const b = pop(); st.push(pop() + b); break; }
+      case 0x05: { const b = pop(); st.push(pop() - b); break; }
+      case 0x06: { const b = pop(), a = pop(); st.push(a < b ? 1 : 0); break; }      // kleiner als
+      case 0x08: { const t = dv.getUint16(i, true); i += 2; if (pop()) i = t; break; }
+      case 0x07: { const t = dv.getUint16(i, true); i += 2; if (!pop()) i = t; break; }
+      case 0x09: i = dv.getUint16(i, true); break;
+      case 0x0c: { let hi = pop(), lo = pop(); if (lo > hi) [lo, hi] = [hi, lo]; st.push(lo + Math.floor(Math.random() * (hi - lo + 1))); break; }
+      case 0x0f: vol = pop(); break;
+      case 0x17: vol = 100 * Math.pow(10, Math.max(-10000, Math.min(0, pop() | 0)) / 2000); break;   // Lautstärke in 1/100 dB
+      case 0x0e: pop(); break;
+      case 0x10: pitch = pop(); break;
+      case 0x11: case 0x18: pop(); break;
+      case 0x21: st.push(0); break;
+      case 0x0d: plays.push([pop(), vol, pitch]); vol = 100; pitch = 100; break;
+      case 0x0a: i = d.length; break;
+    }
+  }
+  return plays;
+}
+function stopSounds() { active.forEach(a => { try { a.pause(); } catch (e) {} }); active = []; }
+function playFile(id, vol = 1, rate = 1) {
+  const a = new Audio(SOUND_DIR + hex(id) + '.bin');
+  a.volume = Math.max(0, Math.min(1, vol)); a.preservesPitch = false; a.playbackRate = rate;
+  a.addEventListener('ended', () => { active = active.filter(x => x !== a); });
+  a.addEventListener('error', () => { $('#msg').textContent = 'Sound nicht gefunden – liegt der Ordner gwdat_sounds_out neben „GW Effekt-Viewer“?'; });
+  active.push(a); a.play().catch(() => {});
+  return a;
+}
+function triggerSounds(e) {
+  if (!soundOn || !e || !e.sd) return;
+  for (const sid of e.sd) {
+    const S = SND[sid]; if (!S) continue;
+    for (const [idx, vol, pitch] of runSoundScript(S[0])) if (S[1][idx]) playFile(S[1][idx], vol / 100, pitch / 100);
+  }
+}
+
+// ---------- Partikel (GrCloud in Gw.exe: Wolke = Material, Größe, Lebensdauer, Kräfte; Emitter hängen an Knochen) ----------
+let partOn = true, clouds = [];
+const PMAX = 1500;
+const PVS = `attribute float psize; attribute vec4 pcol; attribute float pframe;
+  uniform float uScale; varying vec4 vCol; varying float vFrame;
+  void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * mv;
+    gl_PointSize = max(1.0, psize * uScale / max(0.1, -mv.z)); vCol = pcol; vFrame = pframe; }`;
+const PFS = `uniform sampler2D map; uniform float uOpa; uniform float hasMap; uniform float alphaRef; uniform vec2 cells; varying vec4 vCol; varying float vFrame;
+  void main(){ vec2 uv = vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y);
+    if (cells.x * cells.y > 1.0) { float f = floor(vFrame); vec2 c = vec2(mod(f, cells.x), cells.y - 1.0 - floor(f / cells.x)); uv = (c + uv) / cells; }
+    vec4 t = hasMap > 0.5 ? texture2D(map, uv) : vec4(1.0, 1.0, 1.0, 1.0 - smoothstep(0.2, 0.5, length(gl_PointCoord - 0.5)));
+    vec4 c = t * vCol; c.a *= uOpa; if (c.a < alphaRef) discard; gl_FragColor = c; }`;
+const rnd = (a, b) => a + Math.random() * (b - a);
+function trackAt(tr, t) {           // [[Zeiten],[Werte]] linear
+  const T = tr[0], V = tr[1], n = T.length; if (t <= T[0]) return V[0]; if (t >= T[n - 1]) return V[n - 1];
+  let i = 0; while (i < n - 2 && T[i + 1] <= t) i++; const f = (t - T[i]) / Math.max(1e-6, T[i + 1] - T[i]); return V[i] * (1 - f) + V[i + 1] * f;
+}
+function buildClouds(e) {
+  clouds.forEach(c => { fxGroup && fxGroup.remove(c.pts); c.pts.geometry.dispose(); c.pts.material.dispose(); }); clouds = [];
+  if (!e.p || !partOn) return;
+  for (const C of e.p) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(PMAX * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('psize', new THREE.BufferAttribute(new Float32Array(PMAX), 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('pcol', new THREE.BufferAttribute(new Float32Array(PMAX * 4), 4).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('pframe', new THREE.BufferAttribute(new Float32Array(PMAX), 1).setUsage(THREE.DynamicDrawUsage));
+    g.setDrawRange(0, 0);
+    const tex = getTex(C.tex);
+    const fl = C.flip || [1, 1, 0, 1, 0];
+    if (shaderHidden(C.bm, C.am)) continue;
+    const B = blendOf(C.bm, C.am);
+    const mat = new THREE.ShaderMaterial({ vertexShader: PVS, fragmentShader: PFS, transparent: B.transparent, depthWrite: B.depthWrite,
+      blending: B.blending,
+      uniforms: { uOpa: { value: shaderOpa(C.bm, C.am) }, alphaRef: { value: Math.max(0.004, B.alphaTest) }, map: { value: tex }, hasMap: { value: tex ? 1 : 0 }, uScale: { value: 1 }, cells: { value: new THREE.Vector2(Math.max(1, fl[0]), Math.max(1, fl[1])) } } });
+    const pts = new THREE.Points(g, mat); pts.frustumCulled = false; fxGroup.add(pts);
+    clouds.push({ C, pts, g, P: [], em: C.em.map(m => ({ m, acc: 0, last: null })) });
+  }
+}
+const _ep = new THREE.Vector3(), _ev = new THREE.Vector3(), _dirv = new THREE.Vector3();
+function emitterPos(m, out) {
+  out.set(m.P[0], m.P[1], m.P[2]);
+  if (anim && anim._wp && m.b >= 0 && m.b < anim.b.length) {
+    const b = m.b; out.sub(anim._base[b]).multiply(anim._ws[b]).applyQuaternion(anim._wr[b]).add(anim._wp[b]);
+  }
+  return out;
+}
+function randDir(out) { const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u); return out.set(r * Math.cos(a), u, r * Math.sin(a)); }
+function randVec(R, out) {          // wie Gw.exe 0x915560: Bereich [min,max]; min 0 = Punkt in Kugel
+  if (!R[0] && !R[1]) return out.set(0, 0, 0);
+  if (!R[0]) { do { out.set(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1); } while (out.lengthSq() > 1); return out.multiplyScalar(R[1]); }
+  return randDir(out).multiplyScalar(rnd(R[0], R[1]));
+}
+const _bq = new THREE.Quaternion(), _bs = new THREE.Vector3(1, 1, 1);
+function spawn(cl, E, pos, evel, preDt) {
+  if (cl.P.length >= PMAX) return;
+  const m = E.m, off = new THREE.Vector3();
+  // Form im lokalen Raum des Emitters (GW-x -> x, GW-y -> z), dann mit dem Knochen drehen
+  switch (m.sh) {
+    case 0: { const a = Math.random() * Math.PI * 2, r = rnd(m.A[0], m.A[1]); off.set(Math.cos(a) * r, 0, Math.sin(a) * r); break; }   // Ring/Scheibe
+    case 1: off.set(rnd(m.A[0], m.A[1]), 0, 0); break;                                                                                  // Linie entlang x
+    case 3: randVec(m.A, off); break;                                                                                                   // Kugel/Schale
+    case 4: off.set((Math.random() * 2 - 1) * m.A[1], 0, (Math.random() * 2 - 1) * m.A[0]); break;                                      // Rechteck
+    case 2: {  // Gw.exe: zufälliger Eckpunkt des Modells, an dem der Effekt hängt (Figur) -> hier Körper-Kapsel ~100 hoch angenähert
+      const a = Math.random() * Math.PI * 2, h = Math.random() * 100; off.set(Math.cos(a) * 14, h, Math.sin(a) * 14).sub(pos); break; }
+    default: off.set(0, 0, 0);
+  }
+  if (m.sh !== 2 && anim && anim._wr && m.b >= 0 && m.b < anim.b.length) off.multiply(anim._ws[m.b]).applyQuaternion(anim._wr[m.b]);
+  const p = pos.clone().add(off);
+  const v = new THREE.Vector3(m.V[0], m.V[1], m.V[2]);
+  if ((m.B[0] || m.B[1]) && evel) v.addScaledVector(evel, rnd(m.B[0], m.B[1]));     // Emitter-Bewegung übernehmen
+  if (m.C[0] || m.C[1]) v.addScaledVector(off, rnd(m.C[0], m.C[1]));               // nach außen (Faktor auf den Versatz)
+  if (m.D[0] || m.D[1]) v.add(randVec(m.D, new THREE.Vector3()));                  // zufällige Richtung
+  const mass = Math.max(1e-3, rnd(m.m[0], m.m[1])), C = cl.C;
+  cl.P.push({ p, v, a: new THREE.Vector3(C.F[0] / mass + C.G[0], C.F[1] / mass + C.G[1], C.F[2] / mass + C.G[2]),
+              age: 0, life: Math.max(0.01, rnd(C.life[0], C.life[1])), f0: Math.random() });
+  if (preDt > 0) moveParticle(cl.P[cl.P.length - 1], C, preDt);
+}
+
+function moveParticle(q, C, dt) {   // false = Partikel löschen
+  // wie Gw.exe (GrCloud-Update): dv = (a - k*v)*dt; p += (v + dv/2)*dt; v += dv
+  const ox = q.p.x, oy = q.p.y, oz = q.p.z;
+  const dvx = (q.a.x - C.drag * q.v.x) * dt, dvy = (q.a.y - C.drag * q.v.y) * dt, dvz = (q.a.z - C.drag * q.v.z) * dt;
+  q.p.x += (q.v.x + dvx * 0.5) * dt; q.p.y += (q.v.y + dvy * 0.5) * dt; q.p.z += (q.v.z + dvz * 0.5) * dt;
+  q.v.x += dvx; q.v.y += dvy; q.v.z += dvz;
+  if (!C.pl) return true;
+  for (const L of C.pl) {            // Kollisionsebenen: [nx,ny,nz,d,Verlust,Typ]
+    const dNew = L[0] * q.p.x + L[1] * q.p.y + L[2] * q.p.z + L[3];
+    if (dNew >= 0) continue;
+    const dOld = L[0] * ox + L[1] * oy + L[2] * oz + L[3];
+    if (dOld < dNew) continue;                     // war schon dahinter
+    const typ = L[5], e = L[4];
+    if (typ === 3) return false;                   // Typ 3: löschen
+    const t = dOld > dNew ? dOld / (dOld - dNew) : 0;   // Anteil des Schritts bis zur Ebene
+    q.p.set(ox + (q.p.x - ox) * t, oy + (q.p.y - oy) * t, oz + (q.p.z - oz) * t);
+    const vn = L[0] * q.v.x + L[1] * q.v.y + L[2] * q.v.z;
+    if (typ === 2) { q.v.set(0, 0, 0); q.a.set(0, 0, 0); continue; }          // Typ 2: kleben bleiben
+    if (typ === 0) { q.v.x -= 2 * vn * L[0]; q.v.y -= 2 * vn * L[1]; q.v.z -= 2 * vn * L[2]; }   // Typ 0: abprallen
+    else {                                                                                        // Typ 1: gleiten
+      q.v.x -= vn * L[0]; q.v.y -= vn * L[1]; q.v.z -= vn * L[2];
+      const an = L[0] * q.a.x + L[1] * q.a.y + L[2] * q.a.z;
+      if (an < 0) { q.a.x -= an * L[0]; q.a.y -= an * L[1]; q.a.z -= an * L[2]; }
+    }
+    q.v.multiplyScalar(1 - e);                     // Verlust (1 = bleibt liegen)
+    const rest = dt * (1 - t);                     // Rest des Schritts mit neuer Geschwindigkeit
+    q.p.x += q.v.x * rest; q.p.y += q.v.y * rest; q.p.z += q.v.z * rest;
+  }
+  return true;
+}
+const _c4p = [0, 0, 0, 0];
+function stepClouds(dt, emitting) {
+  if (!clouds.length) return;
+  const H = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+  for (const cl of clouds) {
+    const C = cl.C;
+    // Emittieren
+    for (const E of cl.em) {
+      const pos = emitterPos(E.m, new THREE.Vector3());
+      const evel = E.last && dt > 0 ? pos.clone().sub(E.last).divideScalar(dt) : null; E.prev = E.last; E.last = pos.clone();
+      if (!emitting || !(E.m.per > 0)) { E.acc = 0; continue; }
+      // wie Gw.exe: Partikel innerhalb des Bildes verteilt, Emitter-Position dazwischen interpoliert
+      const start = E.acc; E.acc += dt; let n = 0;
+      const prev = E.prev || pos;
+      while (E.acc >= E.m.per && n++ < 200) {
+        E.acc -= E.m.per;
+        const tIn = dt - E.acc;                         // Zeitpunkt innerhalb dieses Bildes
+        const f = dt > 0 ? Math.min(1, Math.max(0, tIn / dt)) : 1;
+        spawn(cl, E, prev.clone().lerp(pos, f), evel, dt - tIn);
+      }
+    }
+    // Bewegen
+    const P = cl.P;
+    for (let i = P.length - 1; i >= 0; i--) {
+      const q = P[i]; q.age += dt;
+      if (q.age >= q.life) { P[i] = P[P.length - 1]; P.pop(); continue; }
+      if (!moveParticle(q, C, dt)) { P[i] = P[P.length - 1]; P.pop(); continue; }
+    }
+    // Puffer füllen
+    const pa = cl.g.attributes.position.array, sa = cl.g.attributes.psize.array, ca = cl.g.attributes.pcol.array, fa = cl.g.attributes.pframe.array;
+    for (let i = 0; i < P.length; i++) {
+      const q = P[i];
+      pa[i*3] = q.p.x; pa[i*3+1] = q.p.y; pa[i*3+2] = q.p.z;
+      sa[i] = (C.st ? trackAt(C.st, q.age) : C.s) * (anim && anim._ws && anim._ws[0] ? 1 : 1);
+      if (colorOn && C.ct) colAt(C.ct, q.age, _c4p); else { _c4p[0] = _c4p[1] = _c4p[2] = _c4p[3] = 1; }
+      ca[i*4] = _c4p[0]; ca[i*4+1] = _c4p[1]; ca[i*4+2] = _c4p[2]; ca[i*4+3] = _c4p[3];
+      if (C.flip) { const [cx, cy, st, cnt, fps] = C.flip; fa[i] = st + (fps > 0 ? Math.floor(q.age * fps) % Math.max(1, cnt) : Math.floor(q.f0 * cnt)); } else fa[i] = 0;
+    }
+    cl.g.setDrawRange(0, P.length);
+    for (const k of ['position', 'psize', 'pcol', 'pframe']) cl.g.attributes[k].needsUpdate = true;
+    cl.pts.material.uniforms.uScale.value = H;
+  }
+}
+function clearParticles() { clouds.forEach(cl => { cl.P.length = 0; cl.em.forEach(E => { E.acc = 0; E.last = null; }); cl.g.setDrawRange(0, 0); }); }
+
+function buildEffect(e) {
+  stopSounds();
+  if (fxGroup) { scene.remove(fxGroup); fxGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
+  fxGroup = new THREE.Group(); parts = [];
+  const box = new THREE.Box3();
+  anim = animOn && e.a ? e.a : null;
+  if (anim) anim.hasBB = anim.b.some(b => b.bb);
+  e.m.forEach(m => {
+    const g = new THREE.BufferGeometry();
+    const attr = new THREE.Float32BufferAttribute(new Float32Array(m.v), 3); attr.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position', attr);
+    if (m.uv.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(m.uv, 2));
+    g.setIndex(m.i);
+    g.computeBoundingBox(); box.union(g.boundingBox);
+    if (shaderHidden(m.bm, m.am)) return;
+    const B = blendOf(m.bm, m.am);
+    const mat = new THREE.MeshBasicMaterial({ map: getTex(m.t), color: m.t && TEX[m.t] ? 0xffffff : 0x886644,
+      transparent: B.transparent, depthWrite: B.depthWrite, alphaTest: B.alphaTest, side: THREE.DoubleSide, blending: B.blending });
+    const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false;
+    const P = { geo: g, attr, mat, opa: shaderOpa(m.bm, m.am), ct: m.ct, baseColor: mat.color.getHex(), src: Float32Array.from(m.v), g: m.g, center: g.boundingBox.getCenter(new THREE.Vector3()) };
+    if (billboard) { const holder = new THREE.Group(); holder.userData.bill = true; holder.add(mesh); fxGroup.add(holder); P.holder = holder; }
+    else fxGroup.add(mesh);
+    parts.push(P);
+  });
+  scene.add(fxGroup);
+  buildClouds(e);
+  beam = null;
+  if (e.beam) {   // GrLightning: Zickzack-Band zwischen zwei Punkten (Endpunkte im Viewer angenommen)
+    const B = e.beam, n = B.seg, g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((n + 1) * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    const uv = new Float32Array((n + 1) * 4), idx = [];
+    for (let i = 0; i <= n; i++) { uv.set([i / n * 4, 0, i / n * 4, 1], i * 4); if (i < n) idx.push(i*2, i*2+1, i*2+2, i*2+1, i*2+3, i*2+2); }
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
+    const t = getTex(B.tex);
+    const mat = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+    const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; fxGroup.add(mesh);
+    beam = { B, g, mat, jit: new Float32Array((n + 1) * 2), tt: 0 };
+    box.expandByPoint(new THREE.Vector3(...B.a)); box.expandByPoint(new THREE.Vector3(...B.b));
+  }
+  // Zeitleiste: Knochen-Animation und Farbverläufe zusammen
+  TL = null;
+  if (animOn) {
+    let t0 = anim ? anim.t0 : Infinity, t1 = anim ? anim.t1 : 0;
+    for (const P of parts) if (P.ct) { t0 = Math.min(t0, 0); t1 = Math.max(t1, P.ct.t[P.ct.t.length - 1]); }
+    if (t1 > t0 && isFinite(t0)) TL = { t0: Math.min(t0, 0), t1 };
+  }
+  $('#anim').hidden = !TL;
+  if (TL) {
+    if (!anim) resetStatic();
+    // Rahmen über den ganzen Ablauf bestimmen, damit nichts aus dem Bild läuft
+    const steps = 24;
+    for (let s = 0; s <= steps; s++) {
+      applyAnim(TL.t0 + (TL.t1 - TL.t0) * s / steps);
+      for (const P of parts) { const a = P.attr.array, o = P.holder ? P.holder.position : ZERO;
+        for (let i = 0; i < a.length; i += 3) box.expandByPoint(_v.set(a[i] + o.x, a[i+1] + o.y, a[i+2] + o.z)); }
+    }
+    tAnim = TL.t0; applyAnim(tAnim); updTime(); if (playing) triggerSounds(e);
+  } else { resetStatic(); applyColors(0); if (anim) { tAnim = anim.t0; applyAnim(tAnim); } triggerSounds(e); }
+  return box;
+}
+function frame(box) {
+  if (box.isEmpty()) { camera.position.set(0, 120, 220); controls.target.set(0, 50, 0); return; }
+  const c = new THREE.Vector3(), s = new THREE.Vector3(); box.getCenter(c); box.getSize(s);
+  const r = Math.max(60, s.length());
+  controls.target.copy(c); camera.position.set(c.x + r * .9, c.y + r * .45, c.z + r * 1.1);
+}
+let current = null;
+function show(n) {
+  const e = FX.find(x => x.n === n); if (!e) return;
+  selected = n; current = e;
+  document.querySelectorAll('.item.sel').forEach(x => x.classList.remove('sel'));
+  const it = document.querySelector(`.item[data-n="${n}"]`); if (it) it.classList.add('sel');
+  frame(buildEffect(e));
+  const texIds = [...new Set(e.m.map(m => m.t).filter(Boolean))];
+  $('#right').innerHTML = `
+    <h2>Effekt ${e.n}</h2><div class="hint">Datei <code>${hex(e.f)}</code> · ${e.m.length} Fläche(n)</div>
+    <h3>Texturen</h3>
+    <div class="tex">${texIds.map(t => `<div>${TEX[t] ? `<img src="data:image/webp;base64,${TEX[t]}">` : '<img>'}<code>${hex(t)}</code></div>`).join('') || '<span class="hint">keine</span>'}</div>
+    ${e.sd ? `<h3>Sounds</h3><div class="snd">${e.sd.map(sid => SND[sid] ? SND[sid][1].map((id, k) => `<button data-s="${id}">▶ ${hex(id)}</button>`).join('') : '').join('')}
+      <div class="hint">Beim Abspielen wählt das Sound-Skript der Datei (${e.sd.map(hex).join(', ')}) zufällig Variante, Lautstärke und Tonhöhe – wie im Spiel.</div></div>` : ''}
+    <h3>Genutzt von (${e.uc})</h3>
+    <ul class="users">${e.u.map(u => `<li>${icon(u[2], 24)}<div>${esc(u[0])}<br><span>${SLOT[u[1]]}</span></div></li>`).join('')}${e.uc > e.u.length ? `<li><span>… ${e.uc - e.u.length} weitere</span></li>` : ''}</ul>
+    <h3>Hinweis</h3>
+    <div class="hint">${e.a && e.a.t1 > e.a.t0 ? `Bewegung: ${e.a.b.length} Knochen, ${((e.a.t1 - e.a.t0) / UNITS).toFixed(2)} s (Position, Drehung, Größe).` : 'Keine Bewegung in der Datei.'}
+      ${e.a && e.a.b.some(b => b.bb) ? ` Ausrichtung: ${e.a.b.filter(b => b.bb === 1).length ? 'Teile drehen sich voll zur Kamera' : ''}${e.a.b.some(b => b.bb === 1) && e.a.b.some(b => b.bb >= 2) ? ', ' : ''}${e.a.b.some(b => b.bb >= 2) ? 'Teile drehen sich nur um die senkrechte Achse zur Kamera' : ''}.` : ''}
+      ${(() => { const L = [...e.m.map(m => m.bm), ...(e.p || []).map(c => c.bm)], n = k => L.filter(b => (b ?? 1) === k).length;
+        const sh = [...e.m, ...(e.p || [])].filter(x => x.am).length, shm = [...e.m, ...(e.p || [])].filter(x => isShd(x.bm, x.am)).length, hz = [...e.m, ...(e.p || [])].some(x => x.am === 2);
+        return ` Mischung laut Material: ${n(1) + n(3)} additiv, ${n(2)} Alpha, ${n(0)} deckend.` + (sh ? ` ${sh} Teil(e) nutzen Shader-Materialien (AMAT), Mischung aus deren Render-States${shm ? `; ${shm} davon sind Shader-Masken ohne eigene Mischung – der Shader-Effekt (z. B. Verzerrung, Glut) wird nicht nachgebildet, sie sind ${['gedämpft dargestellt', 'ausgeblendet', 'deckend dargestellt'][shaderMode]}` : ''}.${hz ? ' Enthält Hitzeflimmern (Verzerrungs-Shader mit DuDv-Textur): im Spiel sieht man dort nur den Hintergrund flimmern.' : ''}` : ''); })()}
+      ${e.beam ? ' Blitz-/Strahl-Effekt (GrLightning): verbindet im Spiel zwei Punkte, etwa Wirker und Ziel. Diese Punkte stehen nicht in der Datei – im Viewer sind sie angenommen, das Band ist angenähert.' : ''}
+      ${e.p ? ` Partikel: ${e.p.length} Wolke(n), ${e.p.reduce((n, c) => n + c.em.length, 0)} Emitter (Nachbildung, nicht pixelgenau).` : ''}
+      ${e.m.some(m => m.ct) ? ` Farbverlauf: ${e.m.filter(m => m.ct).length} von ${e.m.length} Flächen blenden über Farbe/Transparenz ein und aus.` : ''}</div>
+    <footer>Modell-, Animations- und Textur-Decoder aus dem <a href="https://github.com/Jonathan-Greve/GuildWarsMapBrowser">Guild Wars Map Browser</a> von Jonathan Bjørn Greve.
+      3D: three.js. Spielinhalte © ArenaNet / NCSOFT – nur zur privaten Nutzung.</footer>`;
+  history.replaceState(null, '', '#' + n);
+}
+
+$('#right').addEventListener('click', ev => { const b = ev.target.closest('button[data-s]'); if (b) { stopSounds(); playFile(+b.dataset.s); } });
+function toggle(btn, fn) { btn.addEventListener('click', () => { const v = fn(); btn.classList.toggle('on', v); }); }
+$('#bShd').addEventListener('click', () => { shaderMode = (shaderMode + 1) % 3;
+  $('#bShd').textContent = ['Shader-Masken: gedämpft', 'Shader-Masken: aus', 'Shader-Masken: deckend'][shaderMode]; if (current) buildEffect(current); });
+$('#bAdd').addEventListener('click', () => { blendMode = (blendMode + 1) % 3;
+  $('#bAdd').textContent = ['Mischung: Datei', 'Mischung: alles additiv', 'Mischung: alles normal'][blendMode];
+  $('#bAdd').classList.toggle('on', blendMode === 0); if (current) buildEffect(current); });
+toggle($('#bGrid'), () => { helpers.visible = !helpers.visible; return helpers.visible; });
+toggle($('#bBill'), () => { billboard = !billboard; if (current) buildEffect(current); return billboard; });
+toggle($('#bSpin'), () => { spin = !spin; return spin; });
+toggle($('#bCol'), () => { colorOn = !colorOn; if (TL) applyColors(tAnim); else applyColors(0); return colorOn; });
+toggle($('#bPart'), () => { partOn = !partOn; if (current) buildEffect(current); return partOn; });
+toggle($('#bSnd'), () => { soundOn = !soundOn; if (!soundOn) stopSounds(); return soundOn; });
+toggle($('#bBB'), () => { billboardOn = !billboardOn; if (anim) applyAnim(tAnim); return billboardOn; });
+toggle($('#bAnim'), () => { animOn = !animOn; if (current) buildEffect(current); return animOn; });
+$('#bPlay').addEventListener('click', () => { playing = !playing; if (!playing) stopSounds(); if (playing && TL && (tAnim >= TL.t1 || tAnim <= TL.t0)) { tAnim = TL.t0; clearParticles(); triggerSounds(current); } $('#bPlay').textContent = playing ? '❚❚ Pause' : '▶ Abspielen'; });
+$('#spd').addEventListener('change', ev => { speed = +ev.target.value; });
+$('#loopc').addEventListener('change', ev => { looping = ev.target.checked; });
+$('#tl').addEventListener('input', ev => { if (!TL) return; playing = false; stopSounds(); clearParticles(); $('#bPlay').textContent = '▶ Abspielen';
+  tAnim = TL.t0 + (TL.t1 - TL.t0) * ev.target.value / 1000; applyAnim(tAnim); updTime(); });
+function updTime() { if (!TL) return; const d = TL.t1 - TL.t0;
+  $('#tl').value = Math.round((tAnim - TL.t0) / d * 1000); $('#tt').textContent = `${((tAnim - TL.t0) / UNITS).toFixed(2)} / ${(d / UNITS).toFixed(2)} s`; }
+$('#bReset').addEventListener('click', () => { if (current) frame(buildEffect(current)); });
+
+function resize() { const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+window.addEventListener('resize', resize);
+const clock = new THREE.Clock();
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.1);
+  stepBeam(dt);
+  if (clouds.length) {
+    const running = !TL || playing;
+    const emitting = partOn && (!TL || (tAnim >= TL.t0 && tAnim <= TL.t1));
+    if (running) stepClouds(dt * (TL ? speed : 1), emitting); else stepClouds(0, false);
+  }
+  if (TL && playing) {
+    tAnim += dt * UNITS * speed;
+    if (tAnim > TL.t1) { if (looping) { tAnim = TL.t0 + (tAnim - TL.t1) % Math.max(1, TL.t1 - TL.t0); stopSounds(); triggerSounds(current); } else { tAnim = TL.t1; playing = false; $('#bPlay').textContent = '▶ Abspielen'; } }
+    applyAnim(tAnim); updTime();
+  } else if (anim && anim.hasBB && billboardOn) applyAnim(tAnim);
+  if (fxGroup) {
+    if (spin) fxGroup.rotation.y += 0.01;
+    fxGroup.children.forEach(o => { if (o.userData.bill) o.quaternion.copy(camera.quaternion); });
+  }
+  controls.update(); renderer.render(scene, camera);
+}
+resize(); renderList(); loop();
+const start = +location.hash.slice(1) || FX.find(e => e.n === 807)?.n || FX[0].n;
+show(start);
+window.addEventListener('hashchange', () => { const n = +location.hash.slice(1); if (n && n !== selected) show(n); });
+</script>
+</body>
+</html>
