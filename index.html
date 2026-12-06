@@ -1,119 +1,271 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Guild Wars – Effekt-Viewer (lokal)</title>
+<title>Guild Wars – Effect Viewer (local)</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  :root { --bg:#100f0d; --panel:#1c1915; --panel2:#25211c; --line:#38322a; --text:#e8e1d3; --muted:#a39a89; --gold:#d8b35a; --accent:#c9893a; }
-  * { box-sizing: border-box; }
-  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.45 "Segoe UI", system-ui, sans-serif; }
-  body { display:grid; grid-template-columns: 300px 1fr 320px; grid-template-rows: 100%; }
-  #left, #right { background:var(--panel); overflow-y:auto; }
-  #left { border-right:1px solid var(--line); display:flex; flex-direction:column; }
-  #right { border-left:1px solid var(--line); padding:16px; }
-  .top { padding:14px 14px 10px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--panel); }
-  h1 { font-size:15px; margin:0 0 8px; font-weight:600; }
-  input[type=search] { width:100%; background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 9px; font:inherit; }
-  .hint { color:var(--muted); font-size:12px; margin-top:6px; }
-  #list { overflow-y:auto; flex:1; }
-  .item { padding:7px 14px; border-bottom:1px solid #2a251f; cursor:pointer; }
-  .item:hover { background:var(--panel2); }
-  .item.sel { background:#2f2920; box-shadow: inset 3px 0 0 var(--gold); }
-  .item b { font-weight:600; }
-  .item .s { color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  #view { position:relative; }
-  canvas { display:block; width:100%; height:100%; }
-  #toolbar { position:absolute; left:12px; top:12px; display:flex; gap:6px; flex-wrap:wrap; }
-  #toolbar button, #toolbar label { background:rgba(28,25,21,.85); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 9px; font:inherit; font-size:12.5px; cursor:pointer; display:flex; gap:5px; align-items:center; }
-  #toolbar button.on { border-color:var(--gold); color:var(--gold); }
-  #anim { position:absolute; left:12px; right:12px; bottom:40px; display:flex; gap:8px; align-items:center; background:rgba(28,25,21,.85); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:12.5px; }
-  #anim button, #anim select { background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:3px 9px; font:inherit; cursor:pointer; }
-  #anim input[type=range] { flex:1; accent-color: var(--gold); }
-  #anim .t { font-family:Consolas,monospace; color:var(--gold); min-width:92px; text-align:right; }
-  #msg { position:absolute; left:12px; bottom:12px; color:var(--muted); font-size:12px; background:rgba(16,15,13,.7); padding:4px 8px; border-radius:6px; }
-  h2 { margin:0 0 2px; font-size:16px; }
-  h3 { font-size:12px; letter-spacing:.6px; text-transform:uppercase; color:var(--muted); margin:16px 0 6px; }
-  code { font-family:Consolas,monospace; font-size:12px; color:var(--gold); }
-  .tex { display:flex; flex-wrap:wrap; gap:6px; }
-  .tex div { width:64px; text-align:center; font-size:10.5px; color:var(--muted); }
-  .tex img { width:64px; height:64px; object-fit:contain; background:#000; border:1px solid var(--line); border-radius:4px; display:block; }
-  ul.users { margin:0; padding-left:18px; font-size:13px; }
-  ul.users li span { color:var(--muted); font-size:11.5px; }
-  .ic { width:32px; height:32px; flex:none; border-radius:4px; background-color:#222; background-size:calc(var(--c) * 32px) auto; }
-  .ic.s24 { width:24px; height:24px; background-size:calc(var(--c) * 24px) auto; }
-  .item { display:flex; gap:9px; align-items:center; }
+  /* Design: iPadOS 26 / macOS Tahoe – Liquid Glass for the functional layer (sidebar, inspector, toolbar, player),
+     content (the 3D view) runs full-bleed underneath. Colours: Apple system colours, dark appearance. */
+  :root {
+    --tint:#0A84FF; --tint-fill:rgba(10,132,255,.22);
+    --orange:#FF9F0A; --green:#30D158; --pink:#FF375F; --purple:#BF5AF2; --yellow:#FFD60A;
+    --label:#FFFFFF; --label2:rgba(235,235,245,.62); --label3:rgba(235,235,245,.32);
+    --fill:rgba(120,120,128,.24); --fill2:rgba(120,120,128,.16); --fill3:rgba(118,118,128,.12);
+    --sep:rgba(84,84,88,.55); --bg:#000;
+    --glass:rgba(28,28,30,.46); --glass-edge:rgba(255,255,255,.14); --glass-hi:rgba(255,255,255,.22);
+    --r-panel:26px; --r-ctl:999px; --gap:12px;
+    --side:320px; --insp:340px;
+    --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
+    --safe-l:env(safe-area-inset-left,0px); --safe-r:env(safe-area-inset-right,0px);
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--label);
+    font:15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing:antialiased; letter-spacing:-.01em; }
+  body { background: radial-gradient(120% 90% at 50% 0%, #1b1d26 0%, #0a0a0d 55%, #000 100%); }
+
+  /* ---------- Liquid Glass ---------- */
+  .glass { position:relative; background:var(--glass); border:1px solid var(--glass-edge);
+    -webkit-backdrop-filter:blur(28px) saturate(185%); backdrop-filter:blur(28px) saturate(185%);
+    box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 -1px 0 rgba(255,255,255,.04), 0 12px 40px rgba(0,0,0,.45), 0 2px 8px rgba(0,0,0,.25); }
+  .glass::before { content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+    background: linear-gradient(160deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,.03) 28%, rgba(255,255,255,0) 55%, rgba(255,255,255,.05) 100%); }
+  .glass.clear { background:rgba(40,40,44,.22); }
+  @media (prefers-reduced-transparency: reduce) { .glass, .glass.clear { background:#1c1c1e; -webkit-backdrop-filter:none; backdrop-filter:none; } }
+
+  /* ---------- 3D content layer ---------- */
+  #view { position:fixed; inset:0; touch-action:none; }
+  canvas { display:block; width:100%; height:100%; outline:none; }
+
+  /* ---------- Sidebar ---------- */
+  #left { position:fixed; top:calc(var(--gap) + var(--safe-t)); bottom:calc(var(--gap) + var(--safe-b)); left:calc(var(--gap) + var(--safe-l));
+    width:var(--side); border-radius:var(--r-panel); display:flex; flex-direction:column; overflow:hidden; z-index:20;
+    transition: transform .45s cubic-bezier(.2,.9,.25,1.05), opacity .3s; }
+  .top { padding:18px 16px 10px; position:relative; z-index:1; }
+  h1 { font-size:26px; line-height:1.15; margin:0 0 12px 2px; font-weight:700; letter-spacing:-.02em; }
+  .search { position:relative; }
+  .search svg { position:absolute; left:11px; top:50%; transform:translateY(-50%); width:16px; height:16px; fill:var(--label2); pointer-events:none; }
+  input[type=search] { width:100%; height:36px; background:var(--fill2); color:var(--label); border:0; border-radius:12px;
+    padding:0 12px 0 34px; font:inherit; font-size:16px; outline:none; -webkit-appearance:none; appearance:none; }
+  input[type=search]::placeholder { color:var(--label2); }
+  input[type=search]:focus { box-shadow:0 0 0 3px rgba(10,132,255,.45); }
+  select { -webkit-appearance:none; appearance:none; font:inherit; color:var(--label); border:0; outline:none; cursor:pointer;
+    background:var(--fill2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3-3 3 3M3 7.5l3 3 3-3' stroke='%23ebebf5' stroke-opacity='.6' stroke-width='1.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center/12px; }
+  #prof { width:100%; height:36px; margin-top:8px; border-radius:12px; padding:0 30px 0 12px; font-size:15px; }
+  select option { background:#1c1c1e; color:#fff; }
+  .hint { color:var(--label2); font-size:13px; margin-top:8px; }
+  #count { margin:10px 2px 0; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--label3); font-weight:600; }
+  #list { overflow-y:auto; flex:1; padding:0 8px 10px; position:relative; z-index:1; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.18) transparent; overscroll-behavior:contain; }
+  .item { display:flex; gap:11px; align-items:center; padding:8px 10px; border-radius:14px; cursor:pointer; transition:background .15s; }
+  .item:hover { background:var(--fill3); }
+  .item.sel { background:var(--tint); }
+  .item.sel .s, .item.sel code { color:rgba(255,255,255,.85); }
   .item > div { min-width:0; flex:1; }
-  ul.users { list-style:none; padding-left:0; }
-  ul.users li { display:flex; gap:8px; align-items:center; margin:4px 0; }
-  .snd button { background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:3px 8px; margin:0 6px 6px 0; font:12px Consolas,monospace; cursor:pointer; }
-  .snd button:hover { border-color:var(--gold); color:var(--gold); }
-  footer { font-size:11px; color:var(--muted); margin-top:20px; border-top:1px solid var(--line); padding-top:10px; }
-  footer a { color:var(--accent); }
+  .item b { font-weight:600; font-size:15px; }
+  .item .s { color:var(--label2); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  code { font-family:"SF Mono", ui-monospace, Menlo, Consolas, monospace; font-size:12px; color:var(--label2); }
+
+  /* ---------- Inspector ---------- */
+  #right { position:fixed; top:calc(var(--gap) + var(--safe-t)); bottom:calc(var(--gap) + var(--safe-b)); right:calc(var(--gap) + var(--safe-r));
+    width:var(--insp); border-radius:var(--r-panel); overflow:hidden; z-index:20; display:flex; flex-direction:column;
+    transition: transform .45s cubic-bezier(.2,.9,.25,1.05); }
+  #rightIn { overflow-y:auto; padding:20px 16px 16px; position:relative; z-index:1; flex:1; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.18) transparent; }
+  .grabber { display:none; }
+  h2 { margin:0 0 2px; font-size:22px; font-weight:700; letter-spacing:-.02em; }
+  h3 { font-size:13px; font-weight:600; color:var(--label2); margin:20px 4px 7px; text-transform:uppercase; letter-spacing:.03em; }
+  .card { background:var(--fill3); border-radius:16px; padding:12px; }
+  .tex { display:grid; grid-template-columns:repeat(auto-fill, minmax(64px, 1fr)); gap:10px; }
+  .tex div { text-align:center; font-size:10.5px; }
+  .tex img { width:100%; aspect-ratio:1; object-fit:contain; background:#000; border-radius:12px; display:block; margin-bottom:4px; box-shadow:0 0 0 .5px rgba(255,255,255,.12); }
+  .snd { display:flex; flex-wrap:wrap; gap:8px; }
+  .snd button { background:var(--fill2); color:var(--tint); border:0; border-radius:999px; height:30px; padding:0 12px; font:13px "SF Mono", ui-monospace, Menlo, Consolas, monospace; cursor:pointer; display:flex; align-items:center; gap:6px; }
+  .snd button:hover { background:var(--fill); }
+  .snd button svg { width:10px; height:10px; fill:currentColor; }
+  ul.users { list-style:none; margin:0; padding:0; background:var(--fill3); border-radius:16px; overflow:hidden; }
+  ul.users li { display:flex; gap:11px; align-items:center; padding:9px 12px; position:relative; font-size:15px; }
+  ul.users li + li::before { content:""; position:absolute; top:0; left:48px; right:0; height:.5px; background:var(--sep); }
+  ul.users li span { color:var(--label2); font-size:13px; }
+  .notes { color:var(--label2); font-size:13.5px; line-height:1.5; }
+  footer { font-size:11.5px; color:var(--label3); margin-top:22px; padding:0 4px; line-height:1.5; }
+  footer a { color:var(--tint); text-decoration:none; }
+  .ic { width:34px; height:34px; flex:none; border-radius:9px; background-color:#222; background-size:calc(var(--c) * 34px) auto; box-shadow:0 0 0 .5px rgba(255,255,255,.12); }
+  .ic.s24 { width:26px; height:26px; border-radius:7px; background-size:calc(var(--c) * 26px) auto; }
+
+  /* ---------- Toolbar (floating capsule) ---------- */
+  #toolbar { position:fixed; top:calc(var(--gap) + var(--safe-t)); left:calc(var(--side) + var(--gap) * 2 + var(--safe-l)); right:calc(var(--insp) + var(--gap) * 2 + var(--safe-r));
+    display:flex; justify-content:center; z-index:15; pointer-events:none; }
+  #toolbar .bar { pointer-events:auto; display:flex; gap:4px; padding:5px; border-radius:var(--r-ctl); max-width:100%; overflow-x:auto; scrollbar-width:none; }
+  #toolbar .bar::-webkit-scrollbar { display:none; }
+  #toolbar button { position:relative; z-index:1; flex:none; background:transparent; color:var(--label); border:0; border-radius:var(--r-ctl);
+    height:34px; padding:0 13px; font:inherit; font-size:13.5px; font-weight:500; cursor:pointer; white-space:nowrap; transition:background .2s, color .2s; }
+  #toolbar button:hover { background:var(--fill2); }
+  #toolbar button.on { background:var(--tint-fill); color:#64B5FF; }
+  #toolbar button.ico { width:34px; padding:0; display:grid; place-items:center; }
+  #toolbar button.ico svg { width:18px; height:18px; fill:currentColor; }
+  #menu { position:fixed; z-index:40; min-width:240px; border-radius:22px; padding:6px; display:flex; flex-direction:column;
+    transform-origin:top right; animation:pop .28s cubic-bezier(.2,.9,.3,1.2); }
+  #menu[hidden] { display:none; }
+  @keyframes pop { from { transform:scale(.85); opacity:0; } to { transform:none; opacity:1; } }
+  #menu > * { position:relative; z-index:1; }
+  #menu .mh { font-size:12px; font-weight:600; color:var(--label3); padding:8px 12px 3px; text-transform:uppercase; letter-spacing:.03em; }
+  #menu .msep { height:.5px; background:var(--sep); margin:5px 10px; }
+  #menu button { text-align:left; background:transparent; border:0; color:var(--label); font:inherit; font-size:15px; height:38px; padding:0 12px 0 36px; border-radius:12px; cursor:pointer; position:relative; }
+  #menu button:hover { background:var(--fill2); }
+  #menu button.chk.on::before { content:""; position:absolute; left:11px; top:50%; width:15px; height:15px; margin-top:-7.5px;
+    background:var(--tint); -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.3 12.6a1 1 0 01-.74-.33L2.3 8.7a1 1 0 111.48-1.35l2.5 2.74 5.95-6.97a1 1 0 111.52 1.3l-6.7 7.84a1 1 0 01-.75.34z'/%3E%3C/svg%3E") center/contain no-repeat;
+    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.3 12.6a1 1 0 01-.74-.33L2.3 8.7a1 1 0 111.48-1.35l2.5 2.74 5.95-6.97a1 1 0 111.52 1.3l-6.7 7.84a1 1 0 01-.75.34z'/%3E%3C/svg%3E") center/contain no-repeat; }
+  #menu button.cyc::after { content:"↻"; position:absolute; left:13px; color:var(--tint); font-size:14px; }
+  #menu button.cyc.on { color:var(--label); }
+  #toolbar .sepv { width:.5px; background:var(--sep); margin:7px 3px; flex:none; position:relative; z-index:1; }
+
+  /* ---------- Player (floating capsule) ---------- */
+  #anim { position:fixed; left:calc(var(--side) + var(--gap) * 2 + var(--safe-l)); right:calc(var(--insp) + var(--gap) * 2 + var(--safe-r));
+    bottom:calc(var(--gap) * 2 + 22px + var(--safe-b)); margin:0 auto; max-width:640px; z-index:15;
+    display:flex; gap:12px; align-items:center; border-radius:var(--r-ctl); padding:7px 16px 7px 7px; }
+  #anim[hidden] { display:none; }
+  #anim > * { position:relative; z-index:1; }
+  #bPlay { width:40px; height:40px; flex:none; border-radius:50%; border:0; background:var(--label); color:#000; cursor:pointer; display:grid; place-items:center; }
+  #bPlay svg { width:16px; height:16px; fill:currentColor; }
+  #anim input[type=range] { flex:1; min-width:60px; -webkit-appearance:none; appearance:none; height:6px; border-radius:3px; outline:none; cursor:pointer;
+    background:linear-gradient(to right, var(--label) var(--p,0%), rgba(255,255,255,.22) var(--p,0%)); }
+  #anim input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:22px; height:22px; border-radius:50%; background:#fff; box-shadow:0 2px 8px rgba(0,0,0,.4), 0 0 0 .5px rgba(0,0,0,.1); }
+  #anim input[type=range]::-moz-range-thumb { width:22px; height:22px; border:0; border-radius:50%; background:#fff; box-shadow:0 2px 8px rgba(0,0,0,.4); }
+  #anim .t { font:13px "SF Mono", ui-monospace, Menlo, Consolas, monospace; font-variant-numeric:tabular-nums; color:var(--label2); white-space:nowrap; }
+  #spd { height:30px; border-radius:999px; padding:0 26px 0 11px; font-size:13px; background-position:right 8px center; }
+  .sw { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--label2); cursor:pointer; user-select:none; white-space:nowrap; }
+  .sw input { -webkit-appearance:none; appearance:none; width:42px; height:26px; border-radius:13px; background:rgba(120,120,128,.36); position:relative; cursor:pointer; margin:0; transition:background .25s; }
+  .sw input::after { content:""; position:absolute; top:2px; left:2px; width:22px; height:22px; border-radius:50%; background:#fff; box-shadow:0 2px 5px rgba(0,0,0,.3); transition:transform .25s cubic-bezier(.3,1.4,.5,1); }
+  .sw input:checked { background:var(--green); }
+  .sw input:checked::after { transform:translateX(16px); }
+  #msg { position:fixed; left:0; right:0; bottom:calc(var(--gap) + var(--safe-b)); text-align:center; color:var(--label3); font-size:12px; pointer-events:none; z-index:10; }
+
+  /* round glass buttons (mobile) */
+  .fab { display:none; position:fixed; z-index:30; width:44px; height:44px; border-radius:50%; border:1px solid var(--glass-edge); color:var(--label); cursor:pointer; place-items:center; padding:0; }
+  .fab svg { width:20px; height:20px; fill:currentColor; position:relative; z-index:1; }
+  #scrim { display:none; }
+
+  /* ---------- iPad portrait / small laptops ---------- */
+  @media (max-width: 1180px) { :root { --side:280px; --insp:300px; } }
+  /* ---------- iPhone & narrow windows: sidebar as sheet, inspector as bottom sheet ---------- */
+  @media (max-width: 860px) {
+    :root { --gap:10px; --r-panel:30px; }
+    h1 { font-size:22px; }
+    .fab { display:grid; }
+    #bMenu { top:calc(var(--gap) + var(--safe-t)); left:calc(var(--gap) + var(--safe-l)); }
+    #bInfo { top:calc(var(--gap) + var(--safe-t)); right:calc(var(--gap) + var(--safe-r)); }
+    #left { top:calc(var(--gap) * 2 + 44px + var(--safe-t)); z-index:25; width:min(360px, calc(100vw - 2 * var(--gap))); transform:translateX(calc(-100% - 30px)); }
+    body.side #left { transform:none; }
+    #scrim { display:block; position:fixed; inset:0; z-index:19; background:rgba(0,0,0,.35); opacity:0; pointer-events:none; transition:opacity .3s; }
+    body.side #scrim { opacity:1; pointer-events:auto; }
+    #toolbar { left:calc(var(--gap) * 2 + 44px + var(--safe-l)); right:calc(var(--gap) * 2 + 44px + var(--safe-r)); justify-content:flex-start; }
+    #toolbar button { height:34px; padding:0 11px; font-size:13px; }
+    #toolbar button.ico { position:sticky; right:0; background:rgba(44,44,46,.92); }
+    #right { top:auto; left:calc(var(--gap) + var(--safe-l)); width:auto; height:min(70vh, 620px); bottom:calc(var(--gap) + var(--safe-b));
+      transform:translateY(calc(100% - 64px)); }
+    body.insp #right { transform:none; }
+    .grabber { display:block; position:relative; z-index:2; height:24px; flex:none; cursor:grab; touch-action:none; }
+    .grabber::after { content:""; position:absolute; left:50%; top:8px; width:38px; height:5px; margin-left:-19px; border-radius:3px; background:rgba(235,235,245,.35); }
+    #rightIn { padding-top:2px; }
+    #anim { left:calc(var(--gap) + var(--safe-l)); right:calc(var(--gap) + var(--safe-r)); bottom:calc(var(--gap) + 64px + 10px + var(--safe-b)); padding-right:12px; gap:9px; }
+    #anim .t { font-size:12px; }
+    #msg { display:none; }
+  }
+  @media (max-width: 480px) { .sw span { display:none; } #anim .t { display:none; } }
 </style>
 </head>
 <body>
-<div id="left">
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-play" viewBox="0 0 16 16"><path d="M4 2.2v11.6c0 .7.8 1.2 1.4.8l9-5.8c.6-.4.6-1.2 0-1.6l-9-5.8C4.8 1 4 1.5 4 2.2z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 16 16"><rect x="3" y="2" width="3.6" height="12" rx="1.2"/><rect x="9.4" y="2" width="3.6" height="12" rx="1.2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><path d="M7 1.5a5.5 5.5 0 014.38 8.83l3.4 3.4a.75.75 0 01-1.06 1.06l-3.4-3.4A5.5 5.5 0 117 1.5zm0 1.5a4 4 0 100 8 4 4 0 000-8z"/></symbol>
+  <symbol id="i-side" viewBox="0 0 20 20"><path d="M4 3h12a3 3 0 013 3v8a3 3 0 01-3 3H4a3 3 0 01-3-3V6a3 3 0 013-3zm0 1.6A1.4 1.4 0 002.6 6v8A1.4 1.4 0 004 15.4h3.4V4.6H4zm5 0v10.8h7a1.4 1.4 0 001.4-1.4V6A1.4 1.4 0 0016 4.6H9zM3.8 6.2h2v1.2h-2zm0 2.4h2v1.2h-2z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 20 20"><circle cx="4" cy="10" r="1.8"/><circle cx="10" cy="10" r="1.8"/><circle cx="16" cy="10" r="1.8"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M6.3 12.6a1 1 0 01-.74-.33L2.3 8.7a1 1 0 111.48-1.35l2.5 2.74 5.95-6.97a1 1 0 111.52 1.3l-6.7 7.84a1 1 0 01-.75.34z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 20 20"><path d="M10 1a9 9 0 110 18 9 9 0 010-18zm0 1.6a7.4 7.4 0 100 14.8 7.4 7.4 0 000-14.8zM10 8.4c.5 0 .85.37.85.85v4.9a.85.85 0 01-1.7 0v-4.9c0-.48.37-.85.85-.85zm0-3a1.05 1.05 0 110 2.1 1.05 1.05 0 010-2.1z"/></symbol>
+</svg>
+<div id="view"></div>
+<div id="scrim"></div>
+<button class="fab glass" id="bMenu" title="Effects" aria-label="Show effect list"><svg><use href="#i-side"/></svg></button>
+<button class="fab glass" id="bInfo" title="Details" aria-label="Show details"><svg><use href="#i-info"/></svg></button>
+<nav id="left" class="glass">
   <div class="top">
-    <h1>Effekt-Viewer</h1>
-    <input type="search" id="q" placeholder="Skill-Name oder Effekt-Nr. …" autofocus>
-    <div class="hint" id="count"></div>
+    <h1>Effects</h1>
+    <div class="search"><svg><use href="#i-search"/></svg><input type="search" id="q" placeholder="Skill name or effect no." autocomplete="off"></div>
+    <select id="prof">
+      <option value="">All professions</option><option value="1">Warrior</option><option value="2">Ranger</option><option value="3">Monk</option>
+      <option value="4">Necromancer</option><option value="5">Mesmer</option><option value="6">Elementalist</option>
+      <option value="7">Assassin</option><option value="8">Ritualist</option><option value="9">Paragon</option><option value="10">Dervish</option>
+      <option value="0">No profession (common, PvE, monsters)</option></select>
+    <div id="count"></div>
   </div>
   <div id="list"></div>
+</nav>
+<div id="toolbar"><div class="bar glass">
+  <button id="bAnim" class="on" title="Play the animation from the file">Animation</button>
+  <button id="bCol" class="on" title="Colour and transparency tracks from the file">Colour tracks</button>
+  <button id="bPart" class="on" title="Particle clouds from the file (approximation)">Particles</button>
+  <button id="bSnd" class="on" title="Play the effect's sounds">Sound</button>
+  <button id="bBB" class="on" title="Camera-facing parts as flagged in the file (bone flags)">Camera facing</button>
+  <span class="sepv"></span>
+  <button id="bMore" class="ico" title="More options" aria-label="More options" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button>
+</div></div>
+<div id="menu" class="glass" role="menu" hidden>
+  <div class="mh">Rendering</div>
+  <button id="bAdd" class="cyc" title="Blend mode: as in the file / all additive / all normal">Blend: file</button>
+  <button id="bShd" class="cyc" title="Shader masks (AMAT without own blend states): dimmed / hidden / opaque as in the file">Shader masks: dimmed</button>
+  <div class="mh">Not in the game</div>
+  <button id="bGrid" class="chk" title="Ground grid and a pillar of roughly character height">Grid &amp; scale</button>
+  <button id="bBill" class="chk" title="Additionally turn all other surfaces towards the camera">All face camera</button>
+  <button id="bSpin" class="chk">Rotate</button>
+  <div class="msep"></div>
+  <button id="bReset">Reset view</button>
 </div>
-<div id="view">
-  <div id="toolbar">
-    <button id="bAdd" class="on" title="Mischmodus: wie in der Datei / alles additiv / alles normal">Mischung: Datei</button>
-    <button id="bShd" title="Shader-Masken (AMAT ohne eigene Mischung): gedämpft / ausblenden / deckend wie in der Datei">Shader-Masken: gedämpft</button>
-    <button id="bGrid" class="on">Boden &amp; Maßstab</button>
-    <button id="bBB" class="on" title="Ausrichtung zur Kamera laut Datei (Knochen-Flags)">Kamera-Ausrichtung</button>
-    <button id="bBill" title="Zusätzlich alle übrigen Flächen zur Kamera drehen">Alle zur Kamera</button>
-    <button id="bSpin">Drehen</button>
-    <button id="bAnim" class="on" title="Animation aus der Datei abspielen">Animation</button>
-    <button id="bCol" class="on" title="Farb- und Transparenzverläufe aus der Datei">Farbverlauf</button>
-    <button id="bPart" class="on" title="Partikel-Wolken aus der Datei (Annäherung)">Partikel</button>
-    <button id="bSnd" class="on" title="Sounds des Effekts abspielen">Ton</button>
-    <button id="bReset">Ansicht zurücksetzen</button>
-  </div>
-  <div id="anim" hidden>
-    <button id="bPlay">❚❚ Pause</button>
-    <input type="range" id="tl" min="0" max="1000" value="0">
-    <span class="t" id="tt"></span>
-    <select id="spd"><option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
-    <label><input type="checkbox" id="loopc" checked> Schleife</label>
-  </div>
-  <div id="msg">Linke Maustaste: drehen · Rechte: verschieben · Mausrad: Zoom</div>
+<div id="anim" class="glass" hidden>
+  <button id="bPlay" aria-label="Pause"><svg><use href="#i-pause"/></svg></button>
+  <input type="range" id="tl" min="0" max="1000" value="0" aria-label="Timeline">
+  <span class="t" id="tt"></span>
+  <select id="spd" aria-label="Speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+  <label class="sw" title="In the game an effect plays once per use"><input type="checkbox" id="loopc"><span>Loop</span></label>
 </div>
-<div id="right"><div class="hint">Effekt links auswählen.</div></div>
+<div id="msg">Drag to rotate · Right-drag to pan · Scroll to zoom</div>
+<aside id="right" class="glass"><div class="grabber" id="grab"></div><div id="rightIn"><div class="hint">Select an effect.</div></div></aside>
 
 <script src="three-bundle.js"></script>
 <script src="fxdata.js"></script>
 <script src="fxtex.js"></script>
 <script src="fxicons.js"></script>
 <script>
-const SLOT = ['Wirker – über dem Kopf','Wirker – am Körper','Ziel – am Körper','Ziel – über dem Kopf','Projektil 1','Projektil 2'];
+const SLOT = ['Caster – overhead','Caster – on body','Target – on body','Target – overhead','Projectile 1','Projectile 2'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 (function () { const st = document.createElement('style'); st.textContent = `.ic{background-image:url(data:image/webp;base64,${ICO.img})} :root{--c:${ICO.c}}`; document.head.appendChild(st); })();
-function icon(id, size = 32) {
-  const k = ICO.m[id]; if (k === undefined) return `<span class="ic${size === 24 ? ' s24' : ''}"></span>`;
-  return `<span class="ic${size === 24 ? ' s24' : ''}" style="background-position:-${(k % ICO.c) * size}px -${Math.floor(k / ICO.c) * size}px"></span>`;
+function icon(id, size = 34) {
+  const k = ICO.m[id]; if (k === undefined) return `<span class="ic${size === 26 ? ' s24' : ''}"></span>`;
+  return `<span class="ic${size === 26 ? ' s24' : ''}" style="background-position:-${(k % ICO.c) * size}px -${Math.floor(k / ICO.c) * size}px"></span>`;
 }
+const PROFN = ['', 'Warrior', 'Ranger', 'Monk', 'Necromancer', 'Mesmer', 'Elementalist', 'Assassin', 'Ritualist', 'Paragon', 'Dervish'];
 const hex = n => '0x' + n.toString(16).toUpperCase();
 
-// ---------- Liste ----------
+// ---------- List ----------
 let selected = null;
 function renderList() {
   const q = $('#q').value.trim().toLowerCase();
-  const list = FX.filter(e => !q || String(e.n) === q || hex(e.f).toLowerCase() === q ||
-                               e.u.some(u => u[0].toLowerCase().includes(q)));
-  $('#count').textContent = `${list.length} von ${FX.length} Effekten`;
-  $('#list').innerHTML = list.slice(0, 800).map(e =>
-    `<div class="item${selected===e.n?' sel':''}" data-n="${e.n}">${icon(e.u[0] ? e.u[0][2] : -1)}<div><b>Effekt ${e.n}</b> <code>${hex(e.f)}</code>
-       <div class="s">${e.m.length ? esc(e.u.slice(0,3).map(u=>u[0]).join(', ')) + (e.uc>3?` +${e.uc-3}`:'') : (e.p ? '(nur Partikel) ' + esc(e.u.slice(0,2).map(u=>u[0]).join(', ')) : e.beam ? '(Strahl) ' + esc(e.u[0] ? e.u[0][0] : '') : '(leer)')}</div></div></div>`).join('');
+  const pf = $('#prof').value, P = pf === '' ? null : +pf;
+  // With a search or profession filter, name the matching skill first
+  const list = FX.map(e => {
+    const us = e.u.filter(u => (P === null || u[3] === P) && (!q || u[0].toLowerCase().includes(q)));
+    const hit = !q || String(e.n) === q || hex(e.f).toLowerCase() === q || us.length;
+    return hit && (P === null || us.length || e.u.some(u => u[3] === P)) ? { e, us: us.length ? us : e.u } : null;
+  }).filter(Boolean);
+  $('#count').textContent = `${list.length} of ${FX.length} effects`;
+  $('#list').innerHTML = list.map(({ e, us }) => { const names = us.slice(0, 3).map(u => u[0]).join(', ') + (us.length > 3 ? ` +${us.length - 3}` : '') + (us.length < e.u.length ? ` (of ${e.u.length})` : '');
+    return `<div class="item${selected===e.n?' sel':''}" data-n="${e.n}">${icon(us[0] ? us[0][2] : -1)}<div><b>Effect ${e.n}</b> <code>${hex(e.f)}</code>
+       <div class="s">${e.m.length ? '' : e.p ? '(particles only) ' : e.beam ? '(beam) ' : '(empty) '}${esc(names)}</div></div></div>`; }).join('');
 }
 $('#list').addEventListener('click', ev => { const it = ev.target.closest('.item'); if (it) show(+it.dataset.n); });
 $('#q').addEventListener('input', renderList);
+$('#prof').addEventListener('change', renderList);
 
 // ---------- 3D ----------
 const view = $('#view');
@@ -121,17 +273,21 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(window.devicePixelRatio);
 view.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0c0b0a);
+// background: soft radial gradient (drawn in the scene, the canvas stays opaque so additive blending works as in the game)
+scene.background = (() => { const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+  const r = g.createRadialGradient(256, 0, 0, 256, 0, 560); r.addColorStop(0, '#1b1d26'); r.addColorStop(.55, '#0a0a0d'); r.addColorStop(1, '#000');
+  g.fillStyle = r; g.fillRect(0, 0, 512, 512); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 const camera = new THREE.PerspectiveCamera(45, 1, 0.5, 5000);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 
 const helpers = new THREE.Group();
-const grid = new THREE.GridHelper(200, 20, 0x4a4234, 0x2a251f); helpers.add(grid);
-// Maßstab: Säule in ungefährer Charaktergröße (~100 Einheiten)
+const grid = new THREE.GridHelper(200, 20, 0x3a3a3c, 0x2c2c2e); helpers.add(grid);
+// Scale: pillar of roughly character height (~100 units)
 const pole = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 100, 16, 1, true),
-  new THREE.MeshBasicMaterial({ color: 0x5a5040, wireframe: true, transparent: true, opacity: .35 }));
+  new THREE.MeshBasicMaterial({ color: 0x8e8e93, wireframe: true, transparent: true, opacity: .35 }));
 pole.position.y = 50; helpers.add(pole);
+helpers.visible = false;   // not in the game: off by default
 scene.add(helpers);
 
 const texCache = {};
@@ -160,14 +316,14 @@ function stepBeam(dt) {
     arr.set([p.x - side.x, p.y - side.y, p.z - side.z, p.x + side.x, p.y + side.y, p.z + side.z], i * 6); }
   g.attributes.position.needsUpdate = true;
 }
-let blendMode = 0;   // 0 = wie in der Datei, 1 = alles additiv, 2 = alles normal
-// Mischmodus laut Material-Byte, Bits 7..6: 0 = deckend, 1 = additiv, 2 = Alpha-Mischung, 3 = additiv mit Alpha
-// (aus den Daten belegt: 1 nur mit Farb-Verläufen und Texturen ohne Alpha, 2 nur mit Alpha-Verläufen, 3 mit beidem)
-// AMAT-Shader-Materialien (am): Mischung aus den TECH/PASS-Renderstates der AMAT-Datei. Ohne eigene States sind es
-// Masken/Graustufen für einen Pixel-Shader, den der Viewer nicht nachbildet -> standardmäßig gedämpft additiv.
-let shaderMode = 0;  // 0 = gedämpft, 1 = ausblenden, 2 = wie Datei (deckend)
+let blendMode = 0;   // 0 = as in the file, 1 = all additive, 2 = all normal
+// Blend mode from the material byte, bits 7..6: 0 = opaque, 1 = additive, 2 = alpha blend, 3 = additive with alpha
+// (confirmed by the data: 1 only with colour tracks and textures without alpha, 2 only with alpha tracks, 3 with both)
+// AMAT shader materials (am): blend from the TECH/PASS render states of the AMAT file. Without own states they are
+// masks/greyscale inputs for a pixel shader the viewer does not reproduce -> dimmed additive by default.
+let shaderMode = 0;  // 0 = dimmed, 1 = hidden, 2 = as in the file (opaque)
 const SHADER_OPA = 0.35;
-// am = 2: Hitzeflimmern/Verzerrung (Textur-Stufe mit DuDv-Bumpmap V8U8): im Spiel unsichtbar bis auf das Flimmern des Hintergrunds.
+// am = 2: heat haze/distortion (texture stage with a DuDv bump map V8U8): invisible in the game except for the shimmering background.
 const isShd = (bm, am) => am === 2 || (am && bm === 0);
 function shaderOpa(bm, am) { return isShd(bm, am) && shaderMode === 0 ? (am === 2 ? 0.12 : SHADER_OPA) : 1; }
 function shaderHidden(bm, am) { return isShd(bm, am) && shaderMode === 1; }
@@ -183,11 +339,11 @@ function blendOf(bm, am) {
 }
 let billboardOn = true, additive = true, billboard = false, spin = false, animOn = true;
 let fxGroup = null, parts = [];
-// ---------- Animation (Chunk 0xFA1, Parser aus dem GWMB) ----------
-const UNITS = 100000;              // Zeiteinheiten pro Sekunde
-let anim = null, TL = null, colorOn = true, tAnim = 0, playing = true, speed = 1, looping = true;
+// ---------- Animation (chunk 0xFA1, parser from GWMB) ----------
+const UNITS = 100000;              // time units per second
+let anim = null, TL = null, colorOn = true, tAnim = 0, playing = true, speed = 1, looping = false;
 const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
-function keyIdx(k, stride, t) {      // letzter Key mit Zeit <= t
+function keyIdx(k, stride, t) {      // last key with time <= t
   const n = k.length / stride; if (t <= k[0]) return [0, 0, 0]; if (t >= k[(n - 1) * stride]) return [n - 1, n - 1, 0];
   let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (k[m * stride] <= t) lo = m; else hi = m; }
   const ta = k[lo * stride], tb = k[hi * stride]; return [lo, hi, tb > ta ? (t - ta) / (tb - ta) : 0];
@@ -207,8 +363,8 @@ function quat(k, t, out) {
 const ZERO = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1);
 const _bbQ = new THREE.Quaternion(), _bbQ2 = new THREE.Quaternion(), _m4 = new THREE.Matrix4(), _dir = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 function billboardQuats() {
-  // Wie Gw.exe (MdlAnim): Knochen mit Flag 0x40000000 drehen sich voll zur Kamera,
-  // mit 0x80000000 nur um die senkrechte Achse. Rechnung im Raum der Effektgruppe.
+  // As in Gw.exe (MdlAnim): bones with flag 0x40000000 fully face the camera,
+  // with 0x80000000 only around the vertical axis. Computed in the space of the effect group.
   camera.getWorldDirection(_dir);
   if (fxGroup) _dir.applyQuaternion(_bbQ2.copy(fxGroup.quaternion).invert());
   _m4.lookAt(_dir.clone().negate(), ZERO, _up); _bbQ.setFromRotationMatrix(_m4);
@@ -218,8 +374,8 @@ function billboardQuats() {
 }
 function evalBones(a, t) {
   const BBQ = a.hasBB ? billboardQuats() : null;
-  // Hierarchisch wie GWMB/Spiel: Kind = Eltern-Pos + Eltern-Rot * (Bind-Offset + Delta); Rot multipliziert.
-  // Skalierung (von GWMB nicht ausgewertet) wird hier zusätzlich vererbt.
+  // Hierarchical as in GWMB/the game: child = parent pos + parent rot * (bind offset + delta); rotations multiply.
+  // Scale (not evaluated by GWMB) is inherited here as well.
   const B = a.b, n = B.length;
   if (!a._wp) { a._wp = B.map(() => new THREE.Vector3()); a._wr = B.map(() => new THREE.Quaternion()); a._ws = B.map(() => new THREE.Vector3()); a._base = B.map(b => new THREE.Vector3(...b.o)); }
   const pos = new THREE.Vector3(), rot = new THREE.Quaternion(), sc = new THREE.Vector3();
@@ -233,13 +389,13 @@ function evalBones(a, t) {
       _v.copy(a._base[i]).sub(a._base[p]).add(pos).multiply(a._ws[p]).applyQuaternion(a._wr[p]);
       a._wp[i].copy(a._wp[p]).add(_v);
       a._wr[i].copy(a._wr[p]).multiply(rot);
-      if (b.bb && billboardOn) a._wr[i].copy(b.bb >= 2 ? BBQ[1] : BBQ[0]);   // Drehung ersetzt, Größe bleibt
+      if (b.bb && billboardOn) a._wr[i].copy(b.bb >= 2 ? BBQ[1] : BBQ[0]);   // rotation replaced, scale kept
       a._ws[i].copy(a._ws[p]).multiply(sc);
     }
   }
 }
 function boneOf(a, g) { return a.out.length ? (a.out[g] ?? 0) : g; }
-function colAt(ct, t, out) {      // Farbe/Alpha (RGBA 0..255) zum Zeitpunkt t
+function colAt(ct, t, out) {      // colour/alpha (RGBA 0..255) at time t
   const k = ct.t, v = ct.v, n = k.length;
   let i = 0; while (i < n - 1 && k[i + 1] <= t) i++;
   let f = 0, j = i;
@@ -266,7 +422,7 @@ function applyAnim(t) {
       _v.set(src[i*3], src[i*3+1], src[i*3+2]).sub(anim._base[bi]).multiply(anim._ws[bi]).applyQuaternion(anim._wr[bi]).add(anim._wp[bi]);
       arr[i*3] = _v.x; arr[i*3+1] = _v.y; arr[i*3+2] = _v.z;
     }
-    if (P.holder) {  // Billboard: um den aktuellen Mittelpunkt drehen
+    if (P.holder) {  // billboard: rotate around the current centre
       _v2.set(0, 0, 0); const n = arr.length / 3;
       for (let i = 0; i < n; i++) { _v2.x += arr[i*3]; _v2.y += arr[i*3+1]; _v2.z += arr[i*3+2]; }
       _v2.divideScalar(n || 1); P.holder.position.copy(_v2);
@@ -275,19 +431,29 @@ function applyAnim(t) {
     P.attr.needsUpdate = true; P.geo.computeBoundingSphere();
   }
 }
-function resetStatic() {   // Ausgangsform ohne Animation
+function resetStatic() {   // rest pose without animation
   for (const P of parts) {
     P.attr.array.set(P.src);
     if (P.holder) { const c = P.center; P.holder.position.copy(c); const a = P.attr.array; for (let i = 0; i < a.length; i += 3) { a[i] -= c.x; a[i+1] -= c.y; a[i+2] -= c.z; } }
     P.attr.needsUpdate = true; P.geo.computeBoundingSphere();
   }
 }
-// ---------- Sound (Typ-8-Datei: kleines Stack-Programm, das Sounds auswählt) ----------
-const SOUND_DIR = '../gwdat_sounds_out/';
+// ---------- Sound (type-8 file: small stack program that picks sounds) ----------
+// Sound files live next to this page in sounds/sndNN.js (MP3 data, loaded on demand; works from file:// as well)
+const GWSND = { d: {}, add(o) { Object.assign(this.d, o); } };
+const sndLoads = {};
+function loadSndChunk(k) {
+  if (!sndLoads[k]) sndLoads[k] = new Promise(res => { const sc = document.createElement('script');
+    sc.src = `sounds/snd${String(k).padStart(2, '0')}.js`; sc.onload = res; sc.onerror = () => { $('#msg').textContent = 'Sound data not found – is the "sounds" folder next to index.html?'; res(); }; document.head.appendChild(sc); });
+  return sndLoads[k];
+}
+function preloadSounds(e) { if (!e || !e.sd) return Promise.resolve();
+  const ks = new Set(); for (const sid of e.sd) for (const id of (SND[sid] ? SND[sid][1] : [])) if (SNDC[id] !== undefined) ks.add(SNDC[id]);
+  return Promise.all([...ks].map(loadSndChunk)); }
 let soundOn = true, active = [];
 function runSoundScript(bc) {
-  // Opcodes laut Interpreter in Gw.exe (SndScript.cpp): 02 push u32, 00 n load var, 01 n store var, 06 gleich, 07 springe wenn 0,
-  // 09 springe, 0c Zufallszahl [a..b], 0f Lautstärke %, 10 Tonhöhe %, 0d Sound abspielen, 0a Ende.
+  // Opcodes per the interpreter in Gw.exe (SndScript.cpp): 02 push u32, 00 n load var, 01 n store var, 06 less than, 07 jump if 0,
+  // 08 jump if not 0, 09 jump, 0c random [a..b], 0f volume %, 17 volume in 1/100 dB, 10 pitch %, 0d play sound, 0a end.
   const d = Uint8Array.from(atob(bc), c => c.charCodeAt(0)), dv = new DataView(d.buffer);
   const st = [], v = {}, plays = []; let i = 0, vol = 100, pitch = 100, steps = 0;
   const pop = () => st.length ? st.pop() : 0;
@@ -296,17 +462,17 @@ function runSoundScript(bc) {
     switch (op) {
       case 0x02: st.push(dv.getUint32(i, true)); i += 4; break;
       case 0x00: st.push(v[d[i++]] || 0); break;
-      case 0x01: v[d[i++]] = st.length ? st[st.length - 1] : 0; break;   // speichern, ohne zu entfernen
+      case 0x01: v[d[i++]] = st.length ? st[st.length - 1] : 0; break;   // store without popping
       case 0x03: pop(); break;
       case 0x04: { const b = pop(); st.push(pop() + b); break; }
       case 0x05: { const b = pop(); st.push(pop() - b); break; }
-      case 0x06: { const b = pop(), a = pop(); st.push(a < b ? 1 : 0); break; }      // kleiner als
+      case 0x06: { const b = pop(), a = pop(); st.push(a < b ? 1 : 0); break; }      // less than
       case 0x08: { const t = dv.getUint16(i, true); i += 2; if (pop()) i = t; break; }
       case 0x07: { const t = dv.getUint16(i, true); i += 2; if (!pop()) i = t; break; }
       case 0x09: i = dv.getUint16(i, true); break;
       case 0x0c: { let hi = pop(), lo = pop(); if (lo > hi) [lo, hi] = [hi, lo]; st.push(lo + Math.floor(Math.random() * (hi - lo + 1))); break; }
       case 0x0f: vol = pop(); break;
-      case 0x17: vol = 100 * Math.pow(10, Math.max(-10000, Math.min(0, pop() | 0)) / 2000); break;   // Lautstärke in 1/100 dB
+      case 0x17: vol = 100 * Math.pow(10, Math.max(-10000, Math.min(0, pop() | 0)) / 2000); break;   // volume in 1/100 dB
       case 0x0e: pop(); break;
       case 0x10: pitch = pop(); break;
       case 0x11: case 0x18: pop(); break;
@@ -317,12 +483,13 @@ function runSoundScript(bc) {
   }
   return plays;
 }
-function stopSounds() { active.forEach(a => { try { a.pause(); } catch (e) {} }); active = []; }
+let sndGen = 0;
+function stopSounds() { sndGen++; active.forEach(a => { try { a.pause(); } catch (e) {} }); active = []; }
 function playFile(id, vol = 1, rate = 1) {
-  const a = new Audio(SOUND_DIR + hex(id) + '.bin');
+  if (!GWSND.d[id]) { if (SNDC[id] !== undefined) { const g = sndGen; loadSndChunk(SNDC[id]).then(() => { if (GWSND.d[id] && g === sndGen) playFile(id, vol, rate); }); } return null; }
+  const a = new Audio('data:audio/mpeg;base64,' + GWSND.d[id]);
   a.volume = Math.max(0, Math.min(1, vol)); a.preservesPitch = false; a.playbackRate = rate;
   a.addEventListener('ended', () => { active = active.filter(x => x !== a); });
-  a.addEventListener('error', () => { $('#msg').textContent = 'Sound nicht gefunden – liegt der Ordner gwdat_sounds_out neben „GW Effekt-Viewer“?'; });
   active.push(a); a.play().catch(() => {});
   return a;
 }
@@ -334,7 +501,7 @@ function triggerSounds(e) {
   }
 }
 
-// ---------- Partikel (GrCloud in Gw.exe: Wolke = Material, Größe, Lebensdauer, Kräfte; Emitter hängen an Knochen) ----------
+// ---------- Particles (GrCloud in Gw.exe: cloud = material, size, lifetime, forces; emitters are attached to bones) ----------
 let partOn = true, clouds = [];
 const PMAX = 1500;
 const PVS = `attribute float psize; attribute vec4 pcol; attribute float pframe;
@@ -347,7 +514,7 @@ const PFS = `uniform sampler2D map; uniform float uOpa; uniform float hasMap; un
     vec4 t = hasMap > 0.5 ? texture2D(map, uv) : vec4(1.0, 1.0, 1.0, 1.0 - smoothstep(0.2, 0.5, length(gl_PointCoord - 0.5)));
     vec4 c = t * vCol; c.a *= uOpa; if (c.a < alphaRef) discard; gl_FragColor = c; }`;
 const rnd = (a, b) => a + Math.random() * (b - a);
-function trackAt(tr, t) {           // [[Zeiten],[Werte]] linear
+function trackAt(tr, t) {           // [[times],[values]] linear
   const T = tr[0], V = tr[1], n = T.length; if (t <= T[0]) return V[0]; if (t >= T[n - 1]) return V[n - 1];
   let i = 0; while (i < n - 2 && T[i + 1] <= t) i++; const f = (t - T[i]) / Math.max(1e-6, T[i + 1] - T[i]); return V[i] * (1 - f) + V[i + 1] * f;
 }
@@ -381,7 +548,7 @@ function emitterPos(m, out) {
   return out;
 }
 function randDir(out) { const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u); return out.set(r * Math.cos(a), u, r * Math.sin(a)); }
-function randVec(R, out) {          // wie Gw.exe 0x915560: Bereich [min,max]; min 0 = Punkt in Kugel
+function randVec(R, out) {          // as Gw.exe 0x915560: range [min,max]; min 0 = point inside a ball
   if (!R[0] && !R[1]) return out.set(0, 0, 0);
   if (!R[0]) { do { out.set(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1); } while (out.lengthSq() > 1); return out.multiplyScalar(R[1]); }
   return randDir(out).multiplyScalar(rnd(R[0], R[1]));
@@ -390,54 +557,54 @@ const _bq = new THREE.Quaternion(), _bs = new THREE.Vector3(1, 1, 1);
 function spawn(cl, E, pos, evel, preDt) {
   if (cl.P.length >= PMAX) return;
   const m = E.m, off = new THREE.Vector3();
-  // Form im lokalen Raum des Emitters (GW-x -> x, GW-y -> z), dann mit dem Knochen drehen
+  // shape in the emitter's local space (GW x -> x, GW y -> z), then rotated with the bone
   switch (m.sh) {
-    case 0: { const a = Math.random() * Math.PI * 2, r = rnd(m.A[0], m.A[1]); off.set(Math.cos(a) * r, 0, Math.sin(a) * r); break; }   // Ring/Scheibe
-    case 1: off.set(rnd(m.A[0], m.A[1]), 0, 0); break;                                                                                  // Linie entlang x
-    case 3: randVec(m.A, off); break;                                                                                                   // Kugel/Schale
-    case 4: off.set((Math.random() * 2 - 1) * m.A[1], 0, (Math.random() * 2 - 1) * m.A[0]); break;                                      // Rechteck
-    case 2: {  // Gw.exe: zufälliger Eckpunkt des Modells, an dem der Effekt hängt (Figur) -> hier Körper-Kapsel ~100 hoch angenähert
+    case 0: { const a = Math.random() * Math.PI * 2, r = rnd(m.A[0], m.A[1]); off.set(Math.cos(a) * r, 0, Math.sin(a) * r); break; }   // ring/disc
+    case 1: off.set(rnd(m.A[0], m.A[1]), 0, 0); break;                                                                                  // line along x
+    case 3: randVec(m.A, off); break;                                                                                                   // ball/shell
+    case 4: off.set((Math.random() * 2 - 1) * m.A[1], 0, (Math.random() * 2 - 1) * m.A[0]); break;                                      // rectangle
+    case 2: {  // Gw.exe: random vertex of the model the effect is attached to (character) -> approximated here as a body capsule ~100 high
       const a = Math.random() * Math.PI * 2, h = Math.random() * 100; off.set(Math.cos(a) * 14, h, Math.sin(a) * 14).sub(pos); break; }
     default: off.set(0, 0, 0);
   }
   if (m.sh !== 2 && anim && anim._wr && m.b >= 0 && m.b < anim.b.length) off.multiply(anim._ws[m.b]).applyQuaternion(anim._wr[m.b]);
   const p = pos.clone().add(off);
   const v = new THREE.Vector3(m.V[0], m.V[1], m.V[2]);
-  if ((m.B[0] || m.B[1]) && evel) v.addScaledVector(evel, rnd(m.B[0], m.B[1]));     // Emitter-Bewegung übernehmen
-  if (m.C[0] || m.C[1]) v.addScaledVector(off, rnd(m.C[0], m.C[1]));               // nach außen (Faktor auf den Versatz)
-  if (m.D[0] || m.D[1]) v.add(randVec(m.D, new THREE.Vector3()));                  // zufällige Richtung
+  if ((m.B[0] || m.B[1]) && evel) v.addScaledVector(evel, rnd(m.B[0], m.B[1]));     // inherit emitter motion
+  if (m.C[0] || m.C[1]) v.addScaledVector(off, rnd(m.C[0], m.C[1]));               // outwards (factor on the offset)
+  if (m.D[0] || m.D[1]) v.add(randVec(m.D, new THREE.Vector3()));                  // random direction
   const mass = Math.max(1e-3, rnd(m.m[0], m.m[1])), C = cl.C;
   cl.P.push({ p, v, a: new THREE.Vector3(C.F[0] / mass + C.G[0], C.F[1] / mass + C.G[1], C.F[2] / mass + C.G[2]),
               age: 0, life: Math.max(0.01, rnd(C.life[0], C.life[1])), f0: Math.random() });
   if (preDt > 0) moveParticle(cl.P[cl.P.length - 1], C, preDt);
 }
 
-function moveParticle(q, C, dt) {   // false = Partikel löschen
-  // wie Gw.exe (GrCloud-Update): dv = (a - k*v)*dt; p += (v + dv/2)*dt; v += dv
+function moveParticle(q, C, dt) {   // false = remove particle
+  // as in Gw.exe (GrCloud update): dv = (a - k*v)*dt; p += (v + dv/2)*dt; v += dv
   const ox = q.p.x, oy = q.p.y, oz = q.p.z;
   const dvx = (q.a.x - C.drag * q.v.x) * dt, dvy = (q.a.y - C.drag * q.v.y) * dt, dvz = (q.a.z - C.drag * q.v.z) * dt;
   q.p.x += (q.v.x + dvx * 0.5) * dt; q.p.y += (q.v.y + dvy * 0.5) * dt; q.p.z += (q.v.z + dvz * 0.5) * dt;
   q.v.x += dvx; q.v.y += dvy; q.v.z += dvz;
   if (!C.pl) return true;
-  for (const L of C.pl) {            // Kollisionsebenen: [nx,ny,nz,d,Verlust,Typ]
+  for (const L of C.pl) {            // collision planes: [nx,ny,nz,d,loss,type]
     const dNew = L[0] * q.p.x + L[1] * q.p.y + L[2] * q.p.z + L[3];
     if (dNew >= 0) continue;
     const dOld = L[0] * ox + L[1] * oy + L[2] * oz + L[3];
-    if (dOld < dNew) continue;                     // war schon dahinter
+    if (dOld < dNew) continue;                     // was already behind it
     const typ = L[5], e = L[4];
-    if (typ === 3) return false;                   // Typ 3: löschen
-    const t = dOld > dNew ? dOld / (dOld - dNew) : 0;   // Anteil des Schritts bis zur Ebene
+    if (typ === 3) return false;                   // type 3: kill
+    const t = dOld > dNew ? dOld / (dOld - dNew) : 0;   // fraction of the step until the plane
     q.p.set(ox + (q.p.x - ox) * t, oy + (q.p.y - oy) * t, oz + (q.p.z - oz) * t);
     const vn = L[0] * q.v.x + L[1] * q.v.y + L[2] * q.v.z;
-    if (typ === 2) { q.v.set(0, 0, 0); q.a.set(0, 0, 0); continue; }          // Typ 2: kleben bleiben
-    if (typ === 0) { q.v.x -= 2 * vn * L[0]; q.v.y -= 2 * vn * L[1]; q.v.z -= 2 * vn * L[2]; }   // Typ 0: abprallen
-    else {                                                                                        // Typ 1: gleiten
+    if (typ === 2) { q.v.set(0, 0, 0); q.a.set(0, 0, 0); continue; }          // type 2: stick
+    if (typ === 0) { q.v.x -= 2 * vn * L[0]; q.v.y -= 2 * vn * L[1]; q.v.z -= 2 * vn * L[2]; }   // type 0: bounce
+    else {                                                                                        // type 1: slide
       q.v.x -= vn * L[0]; q.v.y -= vn * L[1]; q.v.z -= vn * L[2];
       const an = L[0] * q.a.x + L[1] * q.a.y + L[2] * q.a.z;
       if (an < 0) { q.a.x -= an * L[0]; q.a.y -= an * L[1]; q.a.z -= an * L[2]; }
     }
-    q.v.multiplyScalar(1 - e);                     // Verlust (1 = bleibt liegen)
-    const rest = dt * (1 - t);                     // Rest des Schritts mit neuer Geschwindigkeit
+    q.v.multiplyScalar(1 - e);                     // loss (1 = comes to rest)
+    const rest = dt * (1 - t);                     // rest of the step with the new velocity
     q.p.x += q.v.x * rest; q.p.y += q.v.y * rest; q.p.z += q.v.z * rest;
   }
   return true;
@@ -448,29 +615,29 @@ function stepClouds(dt, emitting) {
   const H = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   for (const cl of clouds) {
     const C = cl.C;
-    // Emittieren
+    // emit
     for (const E of cl.em) {
       const pos = emitterPos(E.m, new THREE.Vector3());
       const evel = E.last && dt > 0 ? pos.clone().sub(E.last).divideScalar(dt) : null; E.prev = E.last; E.last = pos.clone();
       if (!emitting || !(E.m.per > 0)) { E.acc = 0; continue; }
-      // wie Gw.exe: Partikel innerhalb des Bildes verteilt, Emitter-Position dazwischen interpoliert
+      // as in Gw.exe: particles spread within the frame, emitter position interpolated in between
       const start = E.acc; E.acc += dt; let n = 0;
       const prev = E.prev || pos;
       while (E.acc >= E.m.per && n++ < 200) {
         E.acc -= E.m.per;
-        const tIn = dt - E.acc;                         // Zeitpunkt innerhalb dieses Bildes
+        const tIn = dt - E.acc;                         // time within this frame
         const f = dt > 0 ? Math.min(1, Math.max(0, tIn / dt)) : 1;
         spawn(cl, E, prev.clone().lerp(pos, f), evel, dt - tIn);
       }
     }
-    // Bewegen
+    // move
     const P = cl.P;
     for (let i = P.length - 1; i >= 0; i--) {
       const q = P[i]; q.age += dt;
       if (q.age >= q.life) { P[i] = P[P.length - 1]; P.pop(); continue; }
       if (!moveParticle(q, C, dt)) { P[i] = P[P.length - 1]; P.pop(); continue; }
     }
-    // Puffer füllen
+    // fill buffers
     const pa = cl.g.attributes.position.array, sa = cl.g.attributes.psize.array, ca = cl.g.attributes.pcol.array, fa = cl.g.attributes.pframe.array;
     for (let i = 0; i < P.length; i++) {
       const q = P[i];
@@ -498,7 +665,8 @@ function buildEffect(e) {
     const g = new THREE.BufferGeometry();
     const attr = new THREE.Float32BufferAttribute(new Float32Array(m.v), 3); attr.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', attr);
-    if (m.uv.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(m.uv, 2));
+    // GW models use the Direct3D convention (v = 0 at the top of the image), three.js with flipY the OpenGL one (v = 0 at the bottom)
+    if (m.uv.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(m.uv.map((x, k) => k & 1 ? 1 - x : x), 2));
     g.setIndex(m.i);
     g.computeBoundingBox(); box.union(g.boundingBox);
     if (shaderHidden(m.bm, m.am)) return;
@@ -514,7 +682,7 @@ function buildEffect(e) {
   scene.add(fxGroup);
   buildClouds(e);
   beam = null;
-  if (e.beam) {   // GrLightning: Zickzack-Band zwischen zwei Punkten (Endpunkte im Viewer angenommen)
+  if (e.beam) {   // GrLightning: zigzag strip between two points (end points assumed by the viewer)
     const B = e.beam, n = B.seg, g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((n + 1) * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage));
     const uv = new Float32Array((n + 1) * 4), idx = [];
@@ -526,7 +694,7 @@ function buildEffect(e) {
     beam = { B, g, mat, jit: new Float32Array((n + 1) * 2), tt: 0 };
     box.expandByPoint(new THREE.Vector3(...B.a)); box.expandByPoint(new THREE.Vector3(...B.b));
   }
-  // Zeitleiste: Knochen-Animation und Farbverläufe zusammen
+  // timeline: bone animation and colour tracks together
   TL = null;
   if (animOn) {
     let t0 = anim ? anim.t0 : Infinity, t1 = anim ? anim.t1 : 0;
@@ -536,7 +704,7 @@ function buildEffect(e) {
   $('#anim').hidden = !TL;
   if (TL) {
     if (!anim) resetStatic();
-    // Rahmen über den ganzen Ablauf bestimmen, damit nichts aus dem Bild läuft
+    // frame the camera over the whole sequence so nothing leaves the view
     const steps = 24;
     for (let s = 0; s <= steps; s++) {
       applyAnim(TL.t0 + (TL.t1 - TL.t0) * s / steps);
@@ -559,36 +727,38 @@ function show(n) {
   selected = n; current = e;
   document.querySelectorAll('.item.sel').forEach(x => x.classList.remove('sel'));
   const it = document.querySelector(`.item[data-n="${n}"]`); if (it) it.classList.add('sel');
+  preloadSounds(e);
+  playing = true; setPlayBtn();   // a newly selected effect always starts playing
   frame(buildEffect(e));
   const texIds = [...new Set(e.m.map(m => m.t).filter(Boolean))];
-  $('#right').innerHTML = `
-    <h2>Effekt ${e.n}</h2><div class="hint">Datei <code>${hex(e.f)}</code> · ${e.m.length} Fläche(n)</div>
-    <h3>Texturen</h3>
-    <div class="tex">${texIds.map(t => `<div>${TEX[t] ? `<img src="data:image/webp;base64,${TEX[t]}">` : '<img>'}<code>${hex(t)}</code></div>`).join('') || '<span class="hint">keine</span>'}</div>
-    ${e.sd ? `<h3>Sounds</h3><div class="snd">${e.sd.map(sid => SND[sid] ? SND[sid][1].map((id, k) => `<button data-s="${id}">▶ ${hex(id)}</button>`).join('') : '').join('')}
-      <div class="hint">Beim Abspielen wählt das Sound-Skript der Datei (${e.sd.map(hex).join(', ')}) zufällig Variante, Lautstärke und Tonhöhe – wie im Spiel.</div></div>` : ''}
-    <h3>Genutzt von (${e.uc})</h3>
-    <ul class="users">${e.u.map(u => `<li>${icon(u[2], 24)}<div>${esc(u[0])}<br><span>${SLOT[u[1]]}</span></div></li>`).join('')}${e.uc > e.u.length ? `<li><span>… ${e.uc - e.u.length} weitere</span></li>` : ''}</ul>
-    <h3>Hinweis</h3>
-    <div class="hint">${e.a && e.a.t1 > e.a.t0 ? `Bewegung: ${e.a.b.length} Knochen, ${((e.a.t1 - e.a.t0) / UNITS).toFixed(2)} s (Position, Drehung, Größe).` : 'Keine Bewegung in der Datei.'}
-      ${e.a && e.a.b.some(b => b.bb) ? ` Ausrichtung: ${e.a.b.filter(b => b.bb === 1).length ? 'Teile drehen sich voll zur Kamera' : ''}${e.a.b.some(b => b.bb === 1) && e.a.b.some(b => b.bb >= 2) ? ', ' : ''}${e.a.b.some(b => b.bb >= 2) ? 'Teile drehen sich nur um die senkrechte Achse zur Kamera' : ''}.` : ''}
+  $('#rightIn').innerHTML = `
+    <h2>Effect ${e.n}</h2><div class="hint">File <code>${hex(e.f)}</code> · ${e.m.length} surface(s)</div>
+    <h3>Textures</h3>
+    <div class="card tex">${texIds.map(t => `<div>${TEX[t] ? `<img src="data:image/webp;base64,${TEX[t]}">` : '<img>'}<code>${hex(t)}</code></div>`).join('') || '<span class="hint" style="margin:0">none</span>'}</div>
+    ${e.sd ? `<h3>Sounds</h3><div class="card"><div class="snd">${e.sd.map(sid => SND[sid] ? SND[sid][1].map((id, k) => `<button data-s="${id}"><svg><use href="#i-play"/></svg>${hex(id)}</button>`).join('') : '').join('')}</div>
+      <div class="hint">On playback the sound script (${e.sd.map(hex).join(', ')}) randomly picks variant, volume and pitch – as in the game.</div></div>` : ''}
+    <h3>Used by (${e.uc})</h3>
+    <ul class="users">${e.u.map(u => `<li>${icon(u[2], 26)}<div>${esc(u[0])}<br><span>${SLOT[u[1]]}${u[3] ? ' · ' + PROFN[u[3]] : ''}</span></div></li>`).join('')}${e.uc > e.u.length ? `<li><span>… ${e.uc - e.u.length} more</span></li>` : ''}</ul>
+    <h3>Notes</h3>
+    <div class="card notes">${e.a && e.a.t1 > e.a.t0 ? `Motion: ${e.a.b.length} bones, ${((e.a.t1 - e.a.t0) / UNITS).toFixed(2)} s (position, rotation, scale).` : 'No motion in the file.'}
+      ${e.a && e.a.b.some(b => b.bb) ? ` Facing: ${e.a.b.filter(b => b.bb === 1).length ? 'parts fully face the camera' : ''}${e.a.b.some(b => b.bb === 1) && e.a.b.some(b => b.bb >= 2) ? ', ' : ''}${e.a.b.some(b => b.bb >= 2) ? 'parts turn towards the camera around the vertical axis only' : ''}.` : ''}
       ${(() => { const L = [...e.m.map(m => m.bm), ...(e.p || []).map(c => c.bm)], n = k => L.filter(b => (b ?? 1) === k).length;
         const sh = [...e.m, ...(e.p || [])].filter(x => x.am).length, shm = [...e.m, ...(e.p || [])].filter(x => isShd(x.bm, x.am)).length, hz = [...e.m, ...(e.p || [])].some(x => x.am === 2);
-        return ` Mischung laut Material: ${n(1) + n(3)} additiv, ${n(2)} Alpha, ${n(0)} deckend.` + (sh ? ` ${sh} Teil(e) nutzen Shader-Materialien (AMAT), Mischung aus deren Render-States${shm ? `; ${shm} davon sind Shader-Masken ohne eigene Mischung – der Shader-Effekt (z. B. Verzerrung, Glut) wird nicht nachgebildet, sie sind ${['gedämpft dargestellt', 'ausgeblendet', 'deckend dargestellt'][shaderMode]}` : ''}.${hz ? ' Enthält Hitzeflimmern (Verzerrungs-Shader mit DuDv-Textur): im Spiel sieht man dort nur den Hintergrund flimmern.' : ''}` : ''); })()}
-      ${e.beam ? ' Blitz-/Strahl-Effekt (GrLightning): verbindet im Spiel zwei Punkte, etwa Wirker und Ziel. Diese Punkte stehen nicht in der Datei – im Viewer sind sie angenommen, das Band ist angenähert.' : ''}
-      ${e.p ? ` Partikel: ${e.p.length} Wolke(n), ${e.p.reduce((n, c) => n + c.em.length, 0)} Emitter (Nachbildung, nicht pixelgenau).` : ''}
-      ${e.m.some(m => m.ct) ? ` Farbverlauf: ${e.m.filter(m => m.ct).length} von ${e.m.length} Flächen blenden über Farbe/Transparenz ein und aus.` : ''}</div>
-    <footer>Modell-, Animations- und Textur-Decoder aus dem <a href="https://github.com/Jonathan-Greve/GuildWarsMapBrowser">Guild Wars Map Browser</a> von Jonathan Bjørn Greve.
-      3D: three.js. Spielinhalte © ArenaNet / NCSOFT – nur zur privaten Nutzung.</footer>`;
+        return ` Blending per material: ${n(1) + n(3)} additive, ${n(2)} alpha, ${n(0)} opaque.` + (sh ? ` ${sh} part(s) use shader materials (AMAT), blending taken from their render states${shm ? `; ${shm} of them are shader masks without own blending – the shader effect (e.g. distortion, glow) is not reproduced, they are ${['shown dimmed', 'hidden', 'shown opaque'][shaderMode]}` : ''}.${hz ? ' Contains heat haze (distortion shader with a DuDv texture): in the game you only see the background shimmer there.' : ''}` : ''); })()}
+      ${e.beam ? ' Lightning/beam effect (GrLightning): in the game it connects two points, e.g. caster and target. These points are not in the file – the viewer assumes them and approximates the strip.' : ''}
+      ${e.p ? ` Particles: ${e.p.length} cloud(s), ${e.p.reduce((n, c) => n + c.em.length, 0)} emitter(s) (reproduction, not pixel-exact).` : ''}
+      ${e.m.some(m => m.ct) ? ` Colour tracks: ${e.m.filter(m => m.ct).length} of ${e.m.length} surfaces fade in and out via colour/transparency.` : ''}</div>
+    <footer>Model, animation and texture decoders from the <a href="https://github.com/Jonathan-Greve/GuildWarsMapBrowser">Guild Wars Map Browser</a> by Jonathan Bjørn Greve.
+      3D: three.js. Game content © ArenaNet / NCSOFT – for private use only.</footer>`;
   history.replaceState(null, '', '#' + n);
 }
 
-$('#right').addEventListener('click', ev => { const b = ev.target.closest('button[data-s]'); if (b) { stopSounds(); playFile(+b.dataset.s); } });
+$('#rightIn').addEventListener('click', ev => { const b = ev.target.closest('button[data-s]'); if (b) { stopSounds(); playFile(+b.dataset.s); } });
 function toggle(btn, fn) { btn.addEventListener('click', () => { const v = fn(); btn.classList.toggle('on', v); }); }
 $('#bShd').addEventListener('click', () => { shaderMode = (shaderMode + 1) % 3;
-  $('#bShd').textContent = ['Shader-Masken: gedämpft', 'Shader-Masken: aus', 'Shader-Masken: deckend'][shaderMode]; if (current) buildEffect(current); });
+  $('#bShd').textContent = ['Shader masks: dimmed', 'Shader masks: hidden', 'Shader masks: opaque'][shaderMode]; if (current) buildEffect(current); });
 $('#bAdd').addEventListener('click', () => { blendMode = (blendMode + 1) % 3;
-  $('#bAdd').textContent = ['Mischung: Datei', 'Mischung: alles additiv', 'Mischung: alles normal'][blendMode];
+  $('#bAdd').textContent = ['Blend: file', 'Blend: all additive', 'Blend: all normal'][blendMode];
   $('#bAdd').classList.toggle('on', blendMode === 0); if (current) buildEffect(current); });
 toggle($('#bGrid'), () => { helpers.visible = !helpers.visible; return helpers.visible; });
 toggle($('#bBill'), () => { billboard = !billboard; if (current) buildEffect(current); return billboard; });
@@ -598,16 +768,25 @@ toggle($('#bPart'), () => { partOn = !partOn; if (current) buildEffect(current);
 toggle($('#bSnd'), () => { soundOn = !soundOn; if (!soundOn) stopSounds(); return soundOn; });
 toggle($('#bBB'), () => { billboardOn = !billboardOn; if (anim) applyAnim(tAnim); return billboardOn; });
 toggle($('#bAnim'), () => { animOn = !animOn; if (current) buildEffect(current); return animOn; });
-$('#bPlay').addEventListener('click', () => { playing = !playing; if (!playing) stopSounds(); if (playing && TL && (tAnim >= TL.t1 || tAnim <= TL.t0)) { tAnim = TL.t0; clearParticles(); triggerSounds(current); } $('#bPlay').textContent = playing ? '❚❚ Pause' : '▶ Abspielen'; });
+$('#bPlay').addEventListener('click', () => { playing = !playing; if (!playing) stopSounds(); if (playing && TL && (tAnim >= TL.t1 || tAnim <= TL.t0)) { tAnim = TL.t0; clearParticles(); triggerSounds(current); } setPlayBtn(); });
 $('#spd').addEventListener('change', ev => { speed = +ev.target.value; });
 $('#loopc').addEventListener('change', ev => { looping = ev.target.checked; });
-$('#tl').addEventListener('input', ev => { if (!TL) return; playing = false; stopSounds(); clearParticles(); $('#bPlay').textContent = '▶ Abspielen';
+$('#tl').addEventListener('input', ev => { if (!TL) return; playing = false; stopSounds(); clearParticles(); setPlayBtn();
   tAnim = TL.t0 + (TL.t1 - TL.t0) * ev.target.value / 1000; applyAnim(tAnim); updTime(); });
+function setPlayBtn() { const b = $('#bPlay'); b.innerHTML = `<svg><use href="#i-${playing ? 'pause' : 'play'}"/></svg>`; b.setAttribute('aria-label', playing ? 'Pause' : 'Play'); }
 function updTime() { if (!TL) return; const d = TL.t1 - TL.t0;
-  $('#tl').value = Math.round((tAnim - TL.t0) / d * 1000); $('#tt').textContent = `${((tAnim - TL.t0) / UNITS).toFixed(2)} / ${(d / UNITS).toFixed(2)} s`; }
+  $('#tl').value = Math.round((tAnim - TL.t0) / d * 1000); $('#tl').style.setProperty('--p', ((tAnim - TL.t0) / d * 100).toFixed(2) + '%'); $('#tt').textContent = `${((tAnim - TL.t0) / UNITS).toFixed(2)} / ${(d / UNITS).toFixed(2)} s`; }
 $('#bReset').addEventListener('click', () => { if (current) frame(buildEffect(current)); });
 
-function resize() { const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+const mobile = () => matchMedia('(max-width: 860px)').matches;
+function resize() {
+  const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h;
+  // keep the effect centred in the free space between sidebar and inspector (floating glass panels overlap the canvas)
+  if (!mobile()) { const L = $('#left').getBoundingClientRect().right, R = w - $('#right').getBoundingClientRect().left;
+    camera.setViewOffset(w, h, (R - L) / 2, 0, w, h); }
+  else camera.setViewOffset(w, h, 0, document.body.classList.contains('insp') ? h * 0.22 : 0, w, h);
+  camera.updateProjectionMatrix();
+}
 window.addEventListener('resize', resize);
 const clock = new THREE.Clock();
 function loop() {
@@ -621,7 +800,7 @@ function loop() {
   }
   if (TL && playing) {
     tAnim += dt * UNITS * speed;
-    if (tAnim > TL.t1) { if (looping) { tAnim = TL.t0 + (tAnim - TL.t1) % Math.max(1, TL.t1 - TL.t0); stopSounds(); triggerSounds(current); } else { tAnim = TL.t1; playing = false; $('#bPlay').textContent = '▶ Abspielen'; } }
+    if (tAnim > TL.t1) { if (looping) { tAnim = TL.t0 + (tAnim - TL.t1) % Math.max(1, TL.t1 - TL.t0); stopSounds(); triggerSounds(current); } else { tAnim = TL.t1; playing = false; setPlayBtn(); } }
     applyAnim(tAnim); updTime();
   } else if (anim && anim.hasBB && billboardOn) applyAnim(tAnim);
   if (fxGroup) {
@@ -630,7 +809,26 @@ function loop() {
   }
   controls.update(); renderer.render(scene, camera);
 }
-resize(); renderList(); loop();
+// ---------- More menu ----------
+function placeMenu() { const r = $('#bMore').getBoundingClientRect(), m = $('#menu');
+  m.style.top = (r.bottom + 8) + 'px'; m.style.right = Math.max(8, innerWidth - r.right - 6) + 'px'; }
+$('#bMore').addEventListener('click', ev => { ev.stopPropagation(); const m = $('#menu'); m.hidden = !m.hidden; if (!m.hidden) placeMenu(); });
+document.addEventListener('click', ev => { if (!ev.target.closest('#menu') && !ev.target.closest('#bMore')) $('#menu').hidden = true; });
+$('#bReset').addEventListener('click', () => { $('#menu').hidden = true; });
+// ---------- Mobile: sidebar sheet, inspector bottom sheet ----------
+function setPanel(cls, on) { document.body.classList.toggle(cls, on); setTimeout(resize, 460); resize(); }
+$('#bMenu').addEventListener('click', () => setPanel('side', !document.body.classList.contains('side')));
+$('#bInfo').addEventListener('click', () => setPanel('insp', !document.body.classList.contains('insp')));
+$('#scrim').addEventListener('click', () => setPanel('side', false));
+$('#list').addEventListener('click', () => { if (mobile()) setPanel('side', false); });
+(function () { // drag the grabber to open/close the bottom sheet, tap toggles
+  let y0 = null, moved = false; const g = $('#grab');
+  g.addEventListener('pointerdown', e => { y0 = e.clientY; moved = false; g.setPointerCapture(e.pointerId); });
+  g.addEventListener('pointermove', e => { if (y0 !== null && Math.abs(e.clientY - y0) > 8) moved = true; });
+  g.addEventListener('pointerup', e => { if (y0 === null) return; const dy = e.clientY - y0; y0 = null;
+    setPanel('insp', moved ? dy < 0 : !document.body.classList.contains('insp')); });
+})();
+resize(); renderList(); setPlayBtn(); loop();
 const start = +location.hash.slice(1) || FX.find(e => e.n === 807)?.n || FX[0].n;
 show(start);
 window.addEventListener('hashchange', () => { const n = +location.hash.slice(1); if (n && n !== selected) show(n); });
