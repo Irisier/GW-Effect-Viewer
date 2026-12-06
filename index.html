@@ -232,10 +232,10 @@
 <aside id="right" class="glass"><div class="grabber" id="grab"></div><div id="rightIn"><div class="hint">Select an effect.</div></div></aside>
 
 <!-- ?v=… makes the browser load new data files after an update instead of an old cached copy -->
-<script src="three-bundle.js?v=20261206-1505"></script>
-<script src="fxdata.js?v=20261206-1505"></script>
-<script src="fxtex.js?v=20261206-1505"></script>
-<script src="fxicons.js?v=20261206-1505"></script>
+<script src="three-bundle.js?v=20261206-2010"></script>
+<script src="fxdata.js?v=20261206-2010"></script>
+<script src="fxtex.js?v=20261206-2010"></script>
+<script src="fxicons.js?v=20261206-2010"></script>
 <script>
 const SLOT = ['Caster – overhead','Caster – on body','Target – on body','Target – overhead','Projectile 1','Projectile 2'];
 const $ = s => document.querySelector(s);
@@ -503,7 +503,7 @@ const GWSND = { d: {}, add(o) { Object.assign(this.d, o); } };
 const sndLoads = {};
 function loadSndChunk(k) {
   if (!sndLoads[k]) sndLoads[k] = new Promise(res => { const sc = document.createElement('script');
-    sc.src = `sounds/snd${String(k).padStart(2, '0')}.js?v=20261206-1505`; sc.onload = res; sc.onerror = () => { $('#msg').textContent = 'Sound data not found – is the "sounds" folder next to index.html?'; res(); }; document.head.appendChild(sc); });
+    sc.src = `sounds/snd${String(k).padStart(2, '0')}.js?v=20261206-2010`; sc.onload = res; sc.onerror = () => { $('#msg').textContent = 'Sound data not found – is the "sounds" folder next to index.html?'; res(); }; document.head.appendChild(sc); });
   return sndLoads[k];
 }
 function preloadSounds(e) { if (!e || !e.sd) return Promise.resolve();
@@ -717,7 +717,7 @@ function buildEffect(e) {
   stopSounds();
   if (fxGroup) { scene.remove(fxGroup); fxGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
   fxGroup = new THREE.Group(); parts = [];
-  const box = new THREE.Box3();
+  const box = new THREE.Box3(), sbox = new THREE.Box3();
   anim = animOn && e.a ? e.a : null;
   if (anim) anim.hasBB = anim.b.some(b => b.bb);
   e.m.forEach(m => {
@@ -727,7 +727,7 @@ function buildEffect(e) {
     // GW models use the Direct3D convention (v = 0 at the top of the image), three.js with flipY the OpenGL one (v = 0 at the bottom)
     if (m.uv.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(m.uv.map((x, k) => k & 1 ? 1 - x : x), 2));
     g.setIndex(m.i);
-    g.computeBoundingBox(); box.union(g.boundingBox);
+    g.computeBoundingBox(); sbox.union(g.boundingBox);
     if (shaderHidden(m.bm, m.am)) return;
     const B = blendOf(m.bm, m.am);
     if (m.at && blendMode === 0) B.alphaTest = m.at;   // alpha test from the AMAT render states (e.g. wings: ALPHAREF 128, GREATEREQUAL)
@@ -735,8 +735,8 @@ function buildEffect(e) {
     const mat = new THREE.MeshBasicMaterial({ map: getTex(m.t, pm), color: m.t && TEX[m.t] ? 0xffffff : 0x886644,
       transparent: B.transparent, depthWrite: B.depthWrite, alphaTest: B.alphaTest, side: B.transparent ? THREE.DoubleSide : THREE.FrontSide, blending: B.blending });
     // opaque models are drawn with back-face culling like in the game; otherwise their inner faces can shine through
-    if (pm && mat.map) unpremultiply(mat);
     if (m.env && TEX[m.env] && envOn && !m.bm) addEnvReflection(mat, getTex(m.env), g);
+    else if (pm && mat.map) unpremultiply(mat);   // (both replace the same shader chunk; env materials are opaque anyway)
     const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false;
     const P = { geo: g, attr, mat, env: !!(m.env && envOn && !m.bm), opa: shaderOpa(m.bm, m.am), ct: m.ct, baseColor: mat.color.getHex(), src: Float32Array.from(m.v), g: m.g, center: g.boundingBox.getCenter(new THREE.Vector3()) };
     if (billboard) { const holder = new THREE.Group(); holder.userData.bill = true; holder.add(mesh); fxGroup.add(holder); P.holder = holder; }
@@ -770,23 +770,49 @@ function buildEffect(e) {
   if (TL) {
     if (!anim) resetStatic();
     // frame the camera over the whole sequence so nothing leaves the view
-    const steps = 24;
+    const steps = 24, pts = [];
     for (let s = 0; s <= steps; s++) {
       applyAnim(TL.t0 + (TL.t1 - TL.t0) * s / steps);
-      for (const P of parts) { const a = P.attr.array, o = P.holder ? P.holder.position : ZERO;
-        for (let i = 0; i < a.length; i += 3) box.expandByPoint(_v.set(a[i] + o.x, a[i+1] + o.y, a[i+2] + o.z)); }
+      if (e.mc) { for (const P of parts) { const a = P.attr.array;   // screen animations: the whole flight of the swords stays in view
+        for (let i = 0; i < a.length; i += 3) box.expandByPoint(_v.set(a[i], a[i+1], a[i+2])); } continue; }
+      if (s <= steps / 2) for (const P of parts) { const a = P.attr.array, o = P.holder ? P.holder.position : ZERO, st = Math.max(3, 3 * Math.floor(a.length / 3 / 400));
+        for (let i = 0; i < a.length; i += st) pts.push(a[i] + o.x, a[i+1] + o.y, a[i+2] + o.z); }
+      emitterBox(box);
     }
+    if (e.mc) box.union(sbox); else robustBox(pts, box);
+    if (box.isEmpty()) box.union(sbox);
     tAnim = TL.t0; applyAnim(tAnim); updTime(); if (playing) triggerSounds(e);
-  } else { resetStatic(); applyColors(0); if (anim) { tAnim = anim.t0; applyAnim(tAnim); } triggerSounds(e); }
+  } else { resetStatic(); applyColors(0); if (anim) { tAnim = anim.t0; applyAnim(tAnim); } box.union(sbox); emitterBox(box); triggerSounds(e); }
   return box;
+}
+// particle emitters belong in the framed area too (particle-only effects or emitters away from the models)
+// frame on the bulk of the vertices over the first half of the timeline (where effects mostly play out): a few fragments that fly far away (shattering, falling meteors) must not push the camera out of reach
+function robustBox(pts, box) {
+  const n = pts.length / 3; if (!n) return;
+  const lo = [], hi = [];
+  for (let k = 0; k < 3; k++) {
+    const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = pts[i * 3 + k]; a.sort();
+    lo.push(a[Math.floor((n - 1) * 0.05)]); hi.push(a[Math.ceil((n - 1) * 0.95)]);
+  }
+  box.expandByPoint(new THREE.Vector3(...lo)); box.expandByPoint(new THREE.Vector3(...hi));
+}
+function emitterBox(box) {
+  for (const cl of clouds) for (const E of cl.em) {
+    const p = emitterPos(E.m, new THREE.Vector3()), r = Math.min(150, (cl.C.st ? Math.max(...cl.C.st[1]) : cl.C.s) * 0.5);
+    box.expandByPoint(p.clone().addScalar(r)); box.expandByPoint(p.addScalar(-r));
+  }
 }
 function frame(box) {
   if (box.isEmpty()) { camera.position.set(0, 120, 220); controls.target.set(0, 50, 0); return; }
+  // in the game anything far below the ground is hidden (e.g. shards that fall through it), so it does not count for the view
+  if (!(current && current.mc) && box.max.y > -60) box.min.y = Math.max(box.min.y, -60);
   const c = new THREE.Vector3(), s = new THREE.Vector3(); box.getCenter(c); box.getSize(s);
   const r = Math.max(60, s.length());
   controls.target.copy(c);
   if (current && current.mc) camera.position.set(c.x, c.y, c.z + r * 1.5);   // screen animations: look at them head-on like the game's UI
   else camera.position.set(c.x + r * .9, c.y + r * .45, c.z + r * 1.1);
+  const d = camera.position.distanceTo(c);   // large effects (towers, long projectile flights) must not be cut off by the far plane
+  camera.near = Math.max(0.5, d / 2000); camera.far = Math.max(5000, d * 8); camera.updateProjectionMatrix();
 }
 let current = null;
 function show(n) {
