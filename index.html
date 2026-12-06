@@ -196,7 +196,7 @@
       <option value="">All professions</option><option value="1">Warrior</option><option value="2">Ranger</option><option value="3">Monk</option>
       <option value="4">Necromancer</option><option value="5">Mesmer</option><option value="6">Elementalist</option>
       <option value="7">Assassin</option><option value="8">Ritualist</option><option value="9">Paragon</option><option value="10">Dervish</option>
-      <option value="0">No profession (common, PvE, monsters)</option></select>
+      <option value="0">No profession (common, PvE, monsters)</option><option value="m">Mission complete (screen animation)</option><option value="r">Rank emotes (/rank, Zaishen …)</option><option value="x">Not used by skills (emotes, rewards, world …)</option></select>
     <div id="count"></div>
   </div>
   <div id="list"></div>
@@ -231,10 +231,11 @@
 <div id="msg">Drag to rotate · Right-drag to pan · Scroll to zoom</div>
 <aside id="right" class="glass"><div class="grabber" id="grab"></div><div id="rightIn"><div class="hint">Select an effect.</div></div></aside>
 
-<script src="three-bundle.js"></script>
-<script src="fxdata.js"></script>
-<script src="fxtex.js"></script>
-<script src="fxicons.js"></script>
+<!-- ?v=… makes the browser load new data files after an update instead of an old cached copy -->
+<script src="three-bundle.js?v=20261206-1505"></script>
+<script src="fxdata.js?v=20261206-1505"></script>
+<script src="fxtex.js?v=20261206-1505"></script>
+<script src="fxicons.js?v=20261206-1505"></script>
 <script>
 const SLOT = ['Caster – overhead','Caster – on body','Target – on body','Target – overhead','Projectile 1','Projectile 2'];
 const $ = s => document.querySelector(s);
@@ -251,16 +252,22 @@ const hex = n => '0x' + n.toString(16).toUpperCase();
 let selected = null;
 function renderList() {
   const q = $('#q').value.trim().toLowerCase();
-  const pf = $('#prof').value, P = pf === '' ? null : +pf;
+  const pf = $('#prof').value, X = pf === 'x', RK = pf === 'r', MC = pf === 'm', P = pf === '' || X || RK || MC ? null : +pf;
   // With a search or profession filter, name the matching skill first
   const list = FX.map(e => {
+    if (X && !e.x) return null;
+    if (RK && !e.rk) return null;
+    if (MC && !e.mc) return null;
+    if (e.x) { if (P !== null) return null;
+      const lab = e.l || 'No skill'; const hit = !q || String(e.n) === q || hex(e.f).toLowerCase() === q || lab.toLowerCase().includes(q);
+      return hit ? { e, us: [], lab } : null; }
     const us = e.u.filter(u => (P === null || u[3] === P) && (!q || u[0].toLowerCase().includes(q)));
     const hit = !q || String(e.n) === q || hex(e.f).toLowerCase() === q || us.length;
     return hit && (P === null || us.length || e.u.some(u => u[3] === P)) ? { e, us: us.length ? us : e.u } : null;
   }).filter(Boolean);
   $('#count').textContent = `${list.length} of ${FX.length} effects`;
-  $('#list').innerHTML = list.map(({ e, us }) => { const names = us.slice(0, 3).map(u => u[0]).join(', ') + (us.length > 3 ? ` +${us.length - 3}` : '') + (us.length < e.u.length ? ` (of ${e.u.length})` : '');
-    return `<div class="item${selected===e.n?' sel':''}" data-n="${e.n}">${icon(us[0] ? us[0][2] : -1)}<div><b>Effect ${e.n}</b> <code>${hex(e.f)}</code>
+  $('#list').innerHTML = list.map(({ e, us, lab }) => { const names = lab ? (e.rk ? 'Rank emote' : e.mc ? 'Mission complete' : lab) : us.slice(0, 3).map(u => u[0]).join(', ') + (us.length > 3 ? ` +${us.length - 3}` : '') + (us.length < e.u.length ? ` (of ${e.u.length})` : '');
+    return `<div class="item${selected===e.n?' sel':''}" data-n="${e.n}">${icon(us[0] ? us[0][2] : -1)}<div><b>${e.rk || e.mc ? esc(e.l) : 'Effect ' + e.n}</b> <code>${hex(e.f)}</code>
        <div class="s">${e.m.length ? '' : e.p ? '(particles only) ' : e.beam ? '(beam) ' : '(empty) '}${esc(names)}</div></div></div>`; }).join('');
 }
 $('#list').addEventListener('click', ev => { const it = ev.target.closest('.item'); if (it) show(+it.dataset.n); });
@@ -269,7 +276,7 @@ $('#prof').addEventListener('change', renderList);
 
 // ---------- 3D ----------
 const view = $('#view');
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, premultipliedAlpha: false });
 renderer.setPixelRatio(window.devicePixelRatio);
 view.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
@@ -291,17 +298,49 @@ helpers.visible = false;   // not in the game: off by default
 scene.add(helpers);
 
 const texCache = {};
-function getTex(id) {
+// pm = premultiplied: for blended surfaces and particles. Filtering then cannot pull the colour of fully
+// transparent texels (often white or black in GW textures) into the edges -> no light/dark halos.
+// The shaders divide by alpha again after sampling (see unpremultiply()).
+function getTex(id, pm = false) {
   if (!id || !TEX[id]) return null;
-  if (!texCache[id]) {
-    const img = new Image(); img.src = 'data:image/webp;base64,' + TEX[id];
-    const t = new THREE.Texture(img);
-    img.onload = () => { t.needsUpdate = true; };
+  const key = pm ? id + 'p' : id;
+  if (!texCache[key]) {
+    // Colour and alpha are stored as two separate, opaque images (TEX = RGB, TEXA = alpha as grey) and merged here
+    // into raw pixels. Many GW textures use alpha as a gloss mask, so the colour under alpha 0 must survive; browsers
+    // (e.g. Edge with GPU raster) decode images with transparency premultiplied, which would turn those texels black.
+    const t = new THREE.DataTexture(new Uint8Array(4), 1, 1);
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    texCache[id] = t;
+    t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+    t.flipY = false;   // rows are flipped while merging
+    const load = b64 => new Promise((res, rej) => { if (!b64) return res(null); const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = 'data:image/webp;base64,' + b64; });
+    Promise.all([load(TEX[id]), load(window.TEXA && TEXA[id])]).then(([rgb, al]) => {
+      const w = rgb.naturalWidth, h = rgb.naturalHeight, cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      const cx = cv.getContext('2d', { willReadFrequently: true });
+      cx.drawImage(rgb, 0, 0); const c = cx.getImageData(0, 0, w, h).data;
+      let a = null; if (al) { cx.clearRect(0, 0, w, h); cx.drawImage(al, 0, 0, w, h); a = cx.getImageData(0, 0, w, h).data; }
+      const out = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y++) {
+        const src = y * w * 4, dst = (h - 1 - y) * w * 4;
+        for (let x = 0; x < w * 4; x += 4) {
+          const A = a ? a[src + x] : 255, k = pm ? A / 255 : 1;
+          out[dst + x] = c[src + x] * k; out[dst + x + 1] = c[src + x + 1] * k; out[dst + x + 2] = c[src + x + 2] * k; out[dst + x + 3] = A;
+        }
+      }
+      t.image = { data: out, width: w, height: h }; t.needsUpdate = true;
+    });
+    texCache[key] = t;
   }
-  return texCache[id];
+  return texCache[key];
+}
+function unpremultiply(mat) {   // MeshBasicMaterial with a premultiplied map: undo the premultiplication after filtering
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>',
+      '#ifdef USE_MAP\n  vec4 sampledDiffuseColor = texture2D( map, vMapUv );\n  sampledDiffuseColor.rgb /= max( sampledDiffuseColor.a, 0.0001 );\n  diffuseColor *= sampledDiffuseColor;\n#endif');
+  };
+  mat.customProgramCacheKey = () => 'unpm';
 }
 
 let beam = null;
@@ -324,15 +363,34 @@ let blendMode = 0;   // 0 = as in the file, 1 = all additive, 2 = all normal
 let shaderMode = 0;  // 0 = dimmed, 1 = hidden, 2 = as in the file (opaque)
 const SHADER_OPA = 0.35;
 // am = 2: heat haze/distortion (texture stage with a DuDv bump map V8U8): invisible in the game except for the shimmering background.
-const isShd = (bm, am) => am === 2 || (am && bm === 0);
-function shaderOpa(bm, am) { return isShd(bm, am) && shaderMode === 0 ? (am === 2 ? 0.12 : SHADER_OPA) : 1; }
+// am = 3: flat-colour input of a pixel shader (a mask, not an image) – the shader itself is not reproduced
+const isShd = (bm, am) => am === 2 || am === 3;
+function shaderOpa(bm, am) { return isShd(bm, am) && shaderMode === 0 ? (am === 2 || am === 3 ? 0.12 : SHADER_OPA) : 1; }
 function shaderHidden(bm, am) { return isShd(bm, am) && shaderMode === 1; }
+// Shader extra (AMAT pixel shader "mad r0, t1, t0.a, t0; mul r0.rgb, r0, v0"): stage 1 is a reflection map that is
+// added on top of the base texture, weighted by the base texture's alpha (gloss mask). Used by the Zaishen weapons.
+let envOn = true;
+function addEnvReflection(mat, envTex, geo) {
+  geo.computeVertexNormals();
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.envRefl = { value: envTex };
+    sh.vertexShader = 'varying vec2 vEnvUv;\n' + sh.vertexShader.replace('#include <fog_vertex>',
+      '#include <fog_vertex>\n  vec3 nV = normalize(normalMatrix * normal); vec3 eV = normalize(mvPosition.xyz);\n  vec3 rV = reflect(eV, nV); float mS = 2.0 * sqrt(rV.x*rV.x + rV.y*rV.y + (rV.z+1.0)*(rV.z+1.0));\n  vEnvUv = rV.xy / mS + 0.5;');
+    sh.fragmentShader = 'uniform sampler2D envRefl; varying vec2 vEnvUv;\n' + sh.fragmentShader.replace('#include <map_fragment>',
+      '#include <map_fragment>\n  #ifdef USE_MAP\n  diffuseColor.rgb = min(diffuseColor.rgb + texture2D(envRefl, vEnvUv).rgb * sampledDiffuseColor.a, 1.0);\n  diffuseColor.a = 1.0;\n  #endif');
+  };
+  mat.customProgramCacheKey = () => 'envRefl';
+}
 function blendOf(bm, am) {
   if (isShd(bm, am) && shaderMode === 0 && blendMode === 0) bm = 1;
   if (blendMode === 1) return { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, alphaTest: 0 };
   if (blendMode === 2) return { blending: THREE.NormalBlending, transparent: true, depthWrite: false, alphaTest: 0 };
   switch (bm === undefined ? 1 : bm) {
-    case 0: return { blending: THREE.NoBlending, transparent: false, depthWrite: true, alphaTest: 0.5 };
+    // Alpha test only where the material enables it: bit 3 of the binary material byte (e.g. the phoenix, the Nightfall
+    // swords), or the AMAT render states. Otherwise the texture alpha is a gloss/shader input, not a cut-out.
+    // opaque: NormalBlending + transparent:false = no blending, and three.js then writes alpha 1 (OPAQUE). With NoBlending
+    // the texture alpha (often a gloss mask) ended up in the canvas alpha and Edge showed the page through it (black holes).
+    case 0: return { blending: THREE.NormalBlending, transparent: false, depthWrite: true, alphaTest: 0 };   // cut-outs only where the material asks for it (m.at)
     case 2: return { blending: THREE.NormalBlending, transparent: true, depthWrite: false, alphaTest: 0.004 };
     default: return { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, alphaTest: 0 };
   }
@@ -429,6 +487,7 @@ function applyAnim(t) {
       for (let i = 0; i < n; i++) { arr[i*3] -= _v2.x; arr[i*3+1] -= _v2.y; arr[i*3+2] -= _v2.z; }
     }
     P.attr.needsUpdate = true; P.geo.computeBoundingSphere();
+    if (P.env) P.geo.computeVertexNormals();   // the reflection follows the animated surface
   }
 }
 function resetStatic() {   // rest pose without animation
@@ -444,7 +503,7 @@ const GWSND = { d: {}, add(o) { Object.assign(this.d, o); } };
 const sndLoads = {};
 function loadSndChunk(k) {
   if (!sndLoads[k]) sndLoads[k] = new Promise(res => { const sc = document.createElement('script');
-    sc.src = `sounds/snd${String(k).padStart(2, '0')}.js`; sc.onload = res; sc.onerror = () => { $('#msg').textContent = 'Sound data not found – is the "sounds" folder next to index.html?'; res(); }; document.head.appendChild(sc); });
+    sc.src = `sounds/snd${String(k).padStart(2, '0')}.js?v=20261206-1505`; sc.onload = res; sc.onerror = () => { $('#msg').textContent = 'Sound data not found – is the "sounds" folder next to index.html?'; res(); }; document.head.appendChild(sc); });
   return sndLoads[k];
 }
 function preloadSounds(e) { if (!e || !e.sd) return Promise.resolve();
@@ -511,7 +570,7 @@ const PVS = `attribute float psize; attribute vec4 pcol; attribute float pframe;
 const PFS = `uniform sampler2D map; uniform float uOpa; uniform float hasMap; uniform float alphaRef; uniform vec2 cells; varying vec4 vCol; varying float vFrame;
   void main(){ vec2 uv = vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y);
     if (cells.x * cells.y > 1.0) { float f = floor(vFrame); vec2 c = vec2(mod(f, cells.x), cells.y - 1.0 - floor(f / cells.x)); uv = (c + uv) / cells; }
-    vec4 t = hasMap > 0.5 ? texture2D(map, uv) : vec4(1.0, 1.0, 1.0, 1.0 - smoothstep(0.2, 0.5, length(gl_PointCoord - 0.5)));
+    vec4 t = hasMap > 0.5 ? texture2D(map, uv) / vec4(vec3(max(texture2D(map, uv).a, 0.0001)), 1.0) : vec4(1.0, 1.0, 1.0, 1.0 - smoothstep(0.2, 0.5, length(gl_PointCoord - 0.5)));
     vec4 c = t * vCol; c.a *= uOpa; if (c.a < alphaRef) discard; gl_FragColor = c; }`;
 const rnd = (a, b) => a + Math.random() * (b - a);
 function trackAt(tr, t) {           // [[times],[values]] linear
@@ -528,7 +587,7 @@ function buildClouds(e) {
     g.setAttribute('pcol', new THREE.BufferAttribute(new Float32Array(PMAX * 4), 4).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('pframe', new THREE.BufferAttribute(new Float32Array(PMAX), 1).setUsage(THREE.DynamicDrawUsage));
     g.setDrawRange(0, 0);
-    const tex = getTex(C.tex);
+    const tex = getTex(C.tex, true);
     const fl = C.flip || [1, 1, 0, 1, 0];
     if (shaderHidden(C.bm, C.am)) continue;
     const B = blendOf(C.bm, C.am);
@@ -671,10 +730,15 @@ function buildEffect(e) {
     g.computeBoundingBox(); box.union(g.boundingBox);
     if (shaderHidden(m.bm, m.am)) return;
     const B = blendOf(m.bm, m.am);
-    const mat = new THREE.MeshBasicMaterial({ map: getTex(m.t), color: m.t && TEX[m.t] ? 0xffffff : 0x886644,
-      transparent: B.transparent, depthWrite: B.depthWrite, alphaTest: B.alphaTest, side: THREE.DoubleSide, blending: B.blending });
+    if (m.at && blendMode === 0) B.alphaTest = m.at;   // alpha test from the AMAT render states (e.g. wings: ALPHAREF 128, GREATEREQUAL)
+    const pm = !!m.bm || !!m.at;   // blended or cut-out surfaces: premultiplied filtering
+    const mat = new THREE.MeshBasicMaterial({ map: getTex(m.t, pm), color: m.t && TEX[m.t] ? 0xffffff : 0x886644,
+      transparent: B.transparent, depthWrite: B.depthWrite, alphaTest: B.alphaTest, side: B.transparent ? THREE.DoubleSide : THREE.FrontSide, blending: B.blending });
+    // opaque models are drawn with back-face culling like in the game; otherwise their inner faces can shine through
+    if (pm && mat.map) unpremultiply(mat);
+    if (m.env && TEX[m.env] && envOn && !m.bm) addEnvReflection(mat, getTex(m.env), g);
     const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false;
-    const P = { geo: g, attr, mat, opa: shaderOpa(m.bm, m.am), ct: m.ct, baseColor: mat.color.getHex(), src: Float32Array.from(m.v), g: m.g, center: g.boundingBox.getCenter(new THREE.Vector3()) };
+    const P = { geo: g, attr, mat, env: !!(m.env && envOn && !m.bm), opa: shaderOpa(m.bm, m.am), ct: m.ct, baseColor: mat.color.getHex(), src: Float32Array.from(m.v), g: m.g, center: g.boundingBox.getCenter(new THREE.Vector3()) };
     if (billboard) { const holder = new THREE.Group(); holder.userData.bill = true; holder.add(mesh); fxGroup.add(holder); P.holder = holder; }
     else fxGroup.add(mesh);
     parts.push(P);
@@ -700,6 +764,7 @@ function buildEffect(e) {
     let t0 = anim ? anim.t0 : Infinity, t1 = anim ? anim.t1 : 0;
     for (const P of parts) if (P.ct) { t0 = Math.min(t0, 0); t1 = Math.max(t1, P.ct.t[P.ct.t.length - 1]); }
     if (t1 > t0 && isFinite(t0)) TL = { t0: Math.min(t0, 0), t1 };
+    if (e.seq && anim) TL = { t0: e.seq[0], t1: e.seq[1] };   // one named animation sequence of a multi-sequence model
   }
   $('#anim').hidden = !TL;
   if (TL) {
@@ -719,7 +784,9 @@ function frame(box) {
   if (box.isEmpty()) { camera.position.set(0, 120, 220); controls.target.set(0, 50, 0); return; }
   const c = new THREE.Vector3(), s = new THREE.Vector3(); box.getCenter(c); box.getSize(s);
   const r = Math.max(60, s.length());
-  controls.target.copy(c); camera.position.set(c.x + r * .9, c.y + r * .45, c.z + r * 1.1);
+  controls.target.copy(c);
+  if (current && current.mc) camera.position.set(c.x, c.y, c.z + r * 1.5);   // screen animations: look at them head-on like the game's UI
+  else camera.position.set(c.x + r * .9, c.y + r * .45, c.z + r * 1.1);
 }
 let current = null;
 function show(n) {
@@ -732,13 +799,13 @@ function show(n) {
   frame(buildEffect(e));
   const texIds = [...new Set(e.m.map(m => m.t).filter(Boolean))];
   $('#rightIn').innerHTML = `
-    <h2>Effect ${e.n}</h2><div class="hint">File <code>${hex(e.f)}</code> · ${e.m.length} surface(s)</div>
+    <h2>${e.rk || e.mc ? esc(e.l) : 'Effect ' + e.n}</h2><div class="hint">File <code>${hex(e.f)}</code> · ${e.m.length} surface(s)</div>
     <h3>Textures</h3>
     <div class="card tex">${texIds.map(t => `<div>${TEX[t] ? `<img src="data:image/webp;base64,${TEX[t]}">` : '<img>'}<code>${hex(t)}</code></div>`).join('') || '<span class="hint" style="margin:0">none</span>'}</div>
     ${e.sd ? `<h3>Sounds</h3><div class="card"><div class="snd">${e.sd.map(sid => SND[sid] ? SND[sid][1].map((id, k) => `<button data-s="${id}"><svg><use href="#i-play"/></svg>${hex(id)}</button>`).join('') : '').join('')}</div>
       <div class="hint">On playback the sound script (${e.sd.map(hex).join(', ')}) randomly picks variant, volume and pitch – as in the game.</div></div>` : ''}
-    <h3>Used by (${e.uc})</h3>
-    <ul class="users">${e.u.map(u => `<li>${icon(u[2], 26)}<div>${esc(u[0])}<br><span>${SLOT[u[1]]}${u[3] ? ' · ' + PROFN[u[3]] : ''}</span></div></li>`).join('')}${e.uc > e.u.length ? `<li><span>… ${e.uc - e.u.length} more</span></li>` : ''}</ul>
+    ${e.x ? `<h3>Usage</h3><div class="card notes">${e.l ? `<b style="color:var(--label)">${esc(e.l)}</b><br>` : ''}${esc(e.ld || 'Not used by any skill. The game server triggers this effect directly (e.g. emotes, rewards, items, NPCs or the world).')}</div>` : `<h3>Used by (${e.uc})</h3>
+    <ul class="users">${e.u.map(u => `<li>${icon(u[2], 26)}<div>${esc(u[0])}<br><span>${SLOT[u[1]]}${u[3] ? ' · ' + PROFN[u[3]] : ''}</span></div></li>`).join('')}${e.uc > e.u.length ? `<li><span>… ${e.uc - e.u.length} more</span></li>` : ''}</ul>`}
     <h3>Notes</h3>
     <div class="card notes">${e.a && e.a.t1 > e.a.t0 ? `Motion: ${e.a.b.length} bones, ${((e.a.t1 - e.a.t0) / UNITS).toFixed(2)} s (position, rotation, scale).` : 'No motion in the file.'}
       ${e.a && e.a.b.some(b => b.bb) ? ` Facing: ${e.a.b.filter(b => b.bb === 1).length ? 'parts fully face the camera' : ''}${e.a.b.some(b => b.bb === 1) && e.a.b.some(b => b.bb >= 2) ? ', ' : ''}${e.a.b.some(b => b.bb >= 2) ? 'parts turn towards the camera around the vertical axis only' : ''}.` : ''}
