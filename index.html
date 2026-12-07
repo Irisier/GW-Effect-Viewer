@@ -36,6 +36,8 @@
 
   /* ---------- 3D content layer ---------- */
   #view { position:fixed; inset:0; touch-action:none; }
+  body.obs, html:has(body.obs) { background:transparent !important; }
+  body.obs > *:not(#view):not(svg) { display:none !important; }
   canvas { display:block; width:100%; height:100%; outline:none; }
 
   /* ---------- Sidebar ---------- */
@@ -237,6 +239,9 @@
   <button id="bSpin" class="chk">Rotate</button>
   <div class="msep"></div>
   <button id="bReset">Reset view</button>
+  <div class="mh">Streaming</div>
+  <button id="bObs" title="Copies a link that shows only this effect (current view, speed, loop, sound) on a transparent background">Copy OBS link</button>
+  <button id="bObsHelp">About OBS</button>
 </div>
 <div id="anim" class="glass" hidden>
   <button id="bPlay" aria-label="Pause"><svg><use href="#i-pause"/></svg></button>
@@ -249,10 +254,10 @@
 <aside id="right" class="glass"><div class="grabber" id="grab"></div><div id="rightIn"><div class="hint">Select an effect.</div></div></aside>
 
 <!-- ?v=… makes the browser load new data files after an update instead of an old cached copy -->
-<script src="three-bundle.js?v=20261206-2105"></script>
-<script src="fxdata.js?v=20261206-2105"></script>
-<script src="fxtex.js?v=20261206-2105"></script>
-<script src="fxicons.js?v=20261206-2105"></script>
+<script src="three-bundle.js?v=20261207-2455"></script>
+<script src="fxdata.js?v=20261207-2455"></script>
+<script src="fxtex.js?v=20261207-2455"></script>
+<script src="fxicons.js?v=20261207-2455"></script>
 <script>
 const SLOT = ['Caster – overhead','Caster – on body','Target – on body','Target – overhead','Projectile 1','Projectile 2'];
 const $ = s => document.querySelector(s);
@@ -293,7 +298,18 @@ $('#prof').addEventListener('change', renderList);
 
 // ---------- 3D ----------
 const view = $('#view');
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, premultipliedAlpha: false });
+// OBS mode (index.html?obs=1#447): only the effect on a transparent background, for a browser source in OBS.
+// Options: loop=0/1 · sound=0/1 · speed=0.5 · gap=2 (seconds of pause between loops) · zoom=1.5 · bg=000000 (solid colour instead
+// of transparent) · cam=x,y,z,tx,ty,tz (camera position and target, as copied by "Copy OBS link")
+const QP = new URLSearchParams(location.search), OBS = QP.get('obs') === '1' ? {
+  loop: QP.get('loop') !== '0', sound: QP.get('sound') !== '0', speed: +QP.get('speed') || 1, gap: Math.max(0, +QP.get('gap') || 0),
+  zoom: +QP.get('zoom') || 1, bg: /^[0-9a-f]{6}$/i.test(QP.get('bg') || '') ? '#' + QP.get('bg') : null,
+  cam: (QP.get('cam') || '').split(',').map(Number).filter(Number.isFinite) } : null;
+if (OBS) document.body.classList.add('obs');
+// In OBS mode the canvas is transparent and premultiplied: glows (additive) only add light and leave the canvas alpha alone,
+// so they lie on the OBS scene exactly like on the game world; solid models write alpha 1.
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: !!OBS, premultipliedAlpha: !!OBS });
+if (OBS) renderer.setClearColor(OBS.bg || 0x000000, OBS.bg ? 1 : 0);
 renderer.setPixelRatio(window.devicePixelRatio);
 view.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
@@ -301,6 +317,7 @@ const scene = new THREE.Scene();
 scene.background = (() => { const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
   const r = g.createRadialGradient(256, 0, 0, 256, 0, 560); r.addColorStop(0, '#1b1d26'); r.addColorStop(.55, '#0a0a0d'); r.addColorStop(1, '#000');
   g.fillStyle = r; g.fillRect(0, 0, 512, 512); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+if (OBS) scene.background = null;
 const camera = new THREE.PerspectiveCamera(45, 1, 0.5, 5000);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -428,7 +445,7 @@ let billboardOn = true, additive = true, billboard = false, spin = false, animOn
 let fxGroup = null, parts = [];
 // ---------- Animation (chunk 0xFA1, parser from GWMB) ----------
 const UNITS = 100000;              // time units per second
-let anim = null, TL = null, colorOn = true, tAnim = 0, playing = true, speed = 1, looping = false;
+let anim = null, TL = null, colorOn = true, tAnim = 0, playing = true, speed = 1, looping = false, tlEnded = false;   // tlEnded: timeline ran out (not paused) - particles keep fading out like in the game
 const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 function keyIdx(k, stride, t) {      // last key with time <= t
   const n = k.length / stride; if (t <= k[0]) return [0, 0, 0]; if (t >= k[(n - 1) * stride]) return [n - 1, n - 1, 0];
@@ -494,6 +511,7 @@ const _c4 = [0, 0, 0, 0];
 function applyColors(t) {
   for (const P of parts) {
     const m = P.mat;
+    if (P.w) P.mesh.visible = !TL || !obsGap && swOn(P.w, t);   // model part switched by the file's switch tracks (Gw.exe type 0/5)
     if (colorOn && TL && P.ct) { colAt(P.ct, t, _c4); m.color.setRGB(_c4[0], _c4[1], _c4[2], THREE.SRGBColorSpace); m.opacity = _c4[3] * P.opa; }
     else { m.color.setHex(P.baseColor); m.opacity = P.opa; }
   }
@@ -532,7 +550,7 @@ const GWSND = { d: {}, add(o) { Object.assign(this.d, o); } };
 const sndLoads = {};
 function loadSndChunk(k) {
   if (!sndLoads[k]) sndLoads[k] = new Promise(res => { const sc = document.createElement('script');
-    sc.src = `sounds/snd${String(k).padStart(2, '0')}.js?v=20261206-2105`; sc.onload = res; sc.onerror = () => { $('#msg').textContent = 'Sound data not found – is the "sounds" folder next to index.html?'; res(); }; document.head.appendChild(sc); });
+    sc.src = `sounds/snd${String(k).padStart(2, '0')}.js?v=20261207-2455`; sc.onload = res; sc.onerror = () => { $('#msg').textContent = 'Sound data not found – is the "sounds" folder next to index.html?'; res(); }; document.head.appendChild(sc); });
   return sndLoads[k];
 }
 function preloadSounds(e) { if (!e || !e.sd) return Promise.resolve();
@@ -614,7 +632,11 @@ const PVS = `attribute float psize; attribute vec4 pcol; attribute float pframe;
 const PFS = `uniform sampler2D map; uniform float uOpa; uniform float hasMap; uniform float alphaRef; uniform vec2 cells; varying vec4 vCol; varying float vFrame;
   void main(){ vec2 uv = vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y);
     if (cells.x * cells.y > 1.0) { float f = floor(vFrame); vec2 c = vec2(mod(f, cells.x), cells.y - 1.0 - floor(f / cells.x)); uv = (c + uv) / cells; }
-    vec4 t = hasMap > 0.5 ? texture2D(map, uv) / vec4(vec3(max(texture2D(map, uv).a, 0.0001)), 1.0) : vec4(1.0, 1.0, 1.0, 1.0 - smoothstep(0.2, 0.5, length(gl_PointCoord - 0.5)));
+    // the texture is sampled as sRGB (decoded to linear); the game multiplies colours in gamma space and this
+    // ShaderMaterial writes its result unconverted, so convert the texel back to gamma before using it
+    vec4 s = texture2D(map, uv);
+    vec3 g = mix(s.rgb * 12.92, 1.055 * pow(max(s.rgb, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, s.rgb));
+    vec4 t = hasMap > 0.5 ? vec4(g / max(s.a, 0.0001), s.a) : vec4(1.0, 1.0, 1.0, 1.0 - smoothstep(0.2, 0.5, length(gl_PointCoord - 0.5)));
     vec4 c = t * vCol; c.a *= uOpa; if (c.a < alphaRef) discard; gl_FragColor = c; }`;
 const rnd = (a, b) => a + Math.random() * (b - a);
 function trackAt(tr, t) {           // [[times],[values]] linear
@@ -674,7 +696,7 @@ function spawn(cl, E, pos, evel, preDt) {
   const p = pos.clone().add(off);
   const v = new THREE.Vector3(m.V[0], m.V[1], m.V[2]);
   if ((m.B[0] || m.B[1]) && evel) v.addScaledVector(evel, rnd(m.B[0], m.B[1]));     // inherit emitter motion
-  if (m.C[0] || m.C[1]) v.addScaledVector(off, rnd(m.C[0], m.C[1]));               // outwards (factor on the offset)
+  if ((m.C[0] || m.C[1]) && off.lengthSq() > 1e-8) v.addScaledVector(off.clone().normalize(), rnd(m.C[0], m.C[1]));   // outwards: speed along the offset direction
   if (m.D[0] || m.D[1]) v.add(randVec(m.D, new THREE.Vector3()));                  // random direction
   const mass = Math.max(1e-3, rnd(m.m[0], m.m[1])), C = cl.C;
   cl.P.push({ p, v, a: new THREE.Vector3(C.F[0] / mass + C.G[0], C.F[1] / mass + C.G[1], C.F[2] / mass + C.G[2]),
@@ -713,16 +735,35 @@ function moveParticle(q, C, dt) {   // false = remove particle
   return true;
 }
 const _c4p = [0, 0, 0, 0];
+// Switch tracks from the model file (clouds, single emitters, model parts) (FA1 after the keyframes): [start value, key times...] in time units.
+// As in Gw.exe (0x7804e0): idx = last key <= t (0 before the first key); the cloud emits while (idx & 1) != start value.
+function winOn(w, t) {
+  let lo = 0, hi = w.length - 2;
+  if (t >= w[hi + 1]) lo = hi; else while (hi - lo >= 2) { const m = (lo + hi) >> 1; if (w[m + 1] <= t) lo = m; else hi = m; }
+  return (lo & 1) !== w[0];
+}
+// Several switches on one target (Gw.exe: bit per switch, an action only when a switch flips): at the start every switch
+// that is off disables the target, after that the switch that flipped last decides.
+function swOn(ws, t) {
+  if (ws.length === 1) return winOn(ws[0], t);
+  const t0 = TL ? TL.t0 : 0;
+  let st = ws.every(w => winOn(w, t0)), lt = -Infinity, lw = null;
+  for (const w of ws) for (let i = 2; i < w.length; i++) { const k = w[i]; if (k > t0 && k <= t && k >= lt) { lt = k; lw = w; } }
+  return lw ? winOn(lw, lt) : st;
+}
 function stepClouds(dt, emitting) {
   if (!clouds.length) return;
   const H = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   for (const cl of clouds) {
     const C = cl.C;
+    // C.w: cloud switch (Gw.exe type 2); C.vw: switch of the cloud's render part (type 0/5 after the submeshes) -
+    // in the game video (Power Leak) it starts/stops the emission, particles already flying fade out normally
+    const on = emitting && (!C.w || !TL || swOn(C.w, tAnim)) && (!C.vw || !TL || swOn(C.vw, tAnim));
     // emit
     for (const E of cl.em) {
       const pos = emitterPos(E.m, new THREE.Vector3());
       const evel = E.last && dt > 0 ? pos.clone().sub(E.last).divideScalar(dt) : null; E.prev = E.last; E.last = pos.clone();
-      if (!emitting || !(E.m.per > 0)) { E.acc = 0; continue; }
+      if (!on || !(E.m.per > 0) || E.m.w && TL && !swOn(E.m.w, tAnim)) { E.acc = 0; continue; }   // single emitter switched (Gw.exe type 3)
       // as in Gw.exe: particles spread within the frame, emitter position interpolated in between
       const start = E.acc; E.acc += dt; let n = 0;
       const prev = E.prev || pos;
@@ -784,7 +825,7 @@ function buildEffect(e) {
     const lit = !!(e.mc && !B.transparent);
     if (lit) addLighting(mat, g);
     const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false;
-    const P = { geo: g, attr, mat, env: !!(m.env && envOn && !m.bm) || lit, opa: shaderOpa(m.bm, m.am), ct: m.ct, baseColor: mat.color.getHex(), src: Float32Array.from(m.v), g: m.g, center: g.boundingBox.getCenter(new THREE.Vector3()) };
+    const P = { geo: g, attr, mat, env: !!(m.env && envOn && !m.bm) || lit, opa: shaderOpa(m.bm, m.am), ct: m.ct, w: m.w, mesh, baseColor: mat.color.getHex(), src: Float32Array.from(m.v), g: m.g, center: g.boundingBox.getCenter(new THREE.Vector3()) };
     if (billboard) { const holder = new THREE.Group(); holder.userData.bill = true; holder.add(mesh); fxGroup.add(holder); P.holder = holder; }
     else fxGroup.add(mesh);
     parts.push(P);
@@ -811,6 +852,9 @@ function buildEffect(e) {
     for (const P of parts) if (P.ct) { t0 = Math.min(t0, 0); t1 = Math.max(t1, P.ct.t[P.ct.t.length - 1]); }
     if (t1 > t0 && isFinite(t0)) TL = { t0: Math.min(t0, 0), t1 };
     if (e.seq && anim) TL = { t0: e.seq[0], t1: e.seq[1] };   // one named animation sequence of a multi-sequence model
+    // models with switch tracks run for their whole animation segment, even without (or beyond) bone keyframes -
+    // the switches can still turn particles or parts on and off after the last keyframe
+    if (e.tl && !e.seq) TL = { t0: e.tl[0], t1: Math.max(TL ? TL.t1 : 0, e.tl[1]) };
   }
   $('#anim').hidden = !TL;
   if (TL) {
@@ -867,8 +911,9 @@ function show(n) {
   document.querySelectorAll('.item.sel').forEach(x => x.classList.remove('sel'));
   const it = document.querySelector(`.item[data-n="${n}"]`); if (it) it.classList.add('sel');
   preloadSounds(e);
-  playing = true; setPlayBtn();   // a newly selected effect always starts playing
-  frame(buildEffect(e));
+  playing = true; tlEnded = false; setPlayBtn();   // a newly selected effect always starts playing
+  frame(buildEffect(e)); obsGap = 0;
+  if (OBS) obsCamera();
   const texIds = [...new Set(e.m.map(m => m.t).filter(Boolean))];
   $('#rightIn').innerHTML = `
     <h2>${e.rk || e.mc ? esc(e.l) : 'Effect ' + e.n}</h2><div class="hint">File <code>${hex(e.f)}</code> · ${e.m.length} surface(s)</div>
@@ -907,10 +952,10 @@ toggle($('#bPart'), () => { partOn = !partOn; if (current) buildEffect(current);
 toggle($('#bSnd'), () => { soundOn = !soundOn; if (!soundOn) stopSounds(); return soundOn; });
 toggle($('#bBB'), () => { billboardOn = !billboardOn; if (anim) applyAnim(tAnim); return billboardOn; });
 toggle($('#bAnim'), () => { animOn = !animOn; if (current) buildEffect(current); return animOn; });
-$('#bPlay').addEventListener('click', () => { playing = !playing; if (!playing) stopSounds(); if (playing && TL && (tAnim >= TL.t1 || tAnim <= TL.t0)) { tAnim = TL.t0; clearParticles(); triggerSounds(current); } setPlayBtn(); });
+$('#bPlay').addEventListener('click', () => { playing = !playing; tlEnded = false; if (!playing) stopSounds(); if (playing && TL && (tAnim >= TL.t1 || tAnim <= TL.t0)) { tAnim = TL.t0; clearParticles(); triggerSounds(current); } setPlayBtn(); });
 $('#spd').addEventListener('change', ev => { speed = +ev.target.value; });
 $('#loopc').addEventListener('change', ev => { looping = ev.target.checked; });
-$('#tl').addEventListener('input', ev => { if (!TL) return; playing = false; stopSounds(); clearParticles(); setPlayBtn();
+$('#tl').addEventListener('input', ev => { if (!TL) return; playing = false; tlEnded = false; stopSounds(); clearParticles(); setPlayBtn();
   tAnim = TL.t0 + (TL.t1 - TL.t0) * ev.target.value / 1000; if (sndT !== null) sndT = tAnim; applyAnim(tAnim); updTime(); });
 function setPlayBtn() { const b = $('#bPlay'); b.innerHTML = `<svg><use href="#i-${playing ? 'pause' : 'play'}"/></svg>`; b.setAttribute('aria-label', playing ? 'Pause' : 'Play'); }
 function updTime() { if (!TL) return; const d = TL.t1 - TL.t0;
@@ -921,7 +966,8 @@ const mobile = () => matchMedia('(max-width: 860px)').matches;
 function resize() {
   const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h;
   // keep the effect centred in the free space between sidebar and inspector (floating glass panels overlap the canvas)
-  if (!mobile()) { const L = $('#left').getBoundingClientRect().right, R = w - $('#right').getBoundingClientRect().left;
+  if (OBS) camera.clearViewOffset();
+  else if (!mobile()) { const L = $('#left').getBoundingClientRect().right, R = w - $('#right').getBoundingClientRect().left;
     camera.setViewOffset(w, h, (R - L) / 2, 0, w, h); }
   else camera.setViewOffset(w, h, 0, document.body.classList.contains('insp') ? h * 0.22 : 0, w, h);
   camera.updateProjectionMatrix();
@@ -933,22 +979,31 @@ function loop() {
   const dt = Math.min(clock.getDelta(), 0.1);
   stepBeam(dt);
   if (clouds.length) {
-    const running = !TL || playing;
-    const emitting = partOn && (!TL || (tAnim >= TL.t0 && tAnim <= TL.t1));
+    const running = !TL || playing || tlEnded;
+    const emitting = partOn && !obsGap && !tlEnded && (!TL || (tAnim >= TL.t0 && tAnim <= TL.t1));
     if (running) stepClouds(dt * (TL ? speed : 1), emitting); else stepClouds(0, false);
   }
-  if (TL && playing) {
+  if (obsGap > 0) {   // OBS: pause between two runs; particles still fade out, models are hidden
+    obsGap -= dt;
+    if (obsGap <= 0) { obsGap = 0; setMeshesVisible(true); tAnim = TL.t0; stopSounds(); triggerSounds(current); }
+  } else if (TL && playing) {
     tAnim += dt * UNITS * speed;
     fireSoundEvents(current, Math.min(tAnim, TL.t1));
-    if (tAnim > TL.t1) { if (looping) { tAnim = TL.t0 + (tAnim - TL.t1) % Math.max(1, TL.t1 - TL.t0); stopSounds(); triggerSounds(current); } else { tAnim = TL.t1; playing = false; setPlayBtn(); } }
+    if (tAnim > TL.t1 && looping && OBS && OBS.gap) { tAnim = TL.t1; obsGap = OBS.gap; setMeshesVisible(false); }
+    else if (tAnim > TL.t1) { if (looping) { tAnim = TL.t0 + (tAnim - TL.t1) % Math.max(1, TL.t1 - TL.t0); stopSounds(); triggerSounds(current); } else { tAnim = TL.t1; playing = false; tlEnded = true; setPlayBtn(); } }
     applyAnim(tAnim); updTime();
   } else if (anim && anim.hasBB && billboardOn) applyAnim(tAnim);
   if (fxGroup) {
     if (spin) fxGroup.rotation.y += 0.01;
     fxGroup.children.forEach(o => { if (o.userData.bill) o.quaternion.copy(camera.quaternion); });
   }
+  if (OBS && fxGroup) fxGroup.traverse(o => { const m = o.material;   // additive: colour adds, canvas alpha stays (premultiplied output)
+    if (m && m.blending === THREE.AdditiveBlending) { m.blending = THREE.CustomBlending; m.blendEquation = THREE.AddEquation;
+      m.blendSrc = THREE.SrcAlphaFactor; m.blendDst = THREE.OneFactor; m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneFactor; m.needsUpdate = true; } });
   controls.update(); renderer.render(scene, camera);
 }
+let obsGap = 0;
+function setMeshesVisible(v) { if (fxGroup) fxGroup.traverse(o => { if (o.isMesh) o.visible = v; }); }
 // ---------- More menu ----------
 function placeMenu() { const r = $('#bMore').getBoundingClientRect(), m = $('#menu');
   m.style.top = (r.bottom + 8) + 'px'; m.style.right = Math.max(8, innerWidth - r.right - 6) + 'px'; }
@@ -968,6 +1023,27 @@ $('#list').addEventListener('click', () => { if (mobile()) setPanel('side', fals
   g.addEventListener('pointerup', e => { if (y0 === null) return; const dy = e.clientY - y0; y0 = null;
     setPanel('insp', moved ? dy < 0 : !document.body.classList.contains('insp')); });
 })();
+function obsCamera() {
+  const c = OBS.cam;
+  if (c.length === 6) { camera.position.set(c[0], c[1], c[2]); controls.target.set(c[3], c[4], c[5]); }
+  else if (OBS.zoom !== 1) camera.position.sub(controls.target).divideScalar(OBS.zoom).add(controls.target);
+  const d = camera.position.distanceTo(controls.target);
+  camera.near = Math.max(0.5, d / 2000); camera.far = Math.max(5000, d * 8); camera.updateProjectionMatrix(); controls.update();
+}
+if (OBS) { looping = OBS.loop; speed = OBS.speed; soundOn = OBS.sound; helpers.visible = false; }
+// "Copy OBS link": URL for a browser source with the current effect, view, speed, loop and sound settings
+$('#bObs').addEventListener('click', () => {
+  $('#menu').hidden = true;
+  const r = v => +v.toFixed(1), p = camera.position, t = controls.target;
+  const q = new URLSearchParams({ obs: 1, loop: looping ? 1 : 0, sound: soundOn ? 1 : 0, speed, cam: [p.x, p.y, p.z, t.x, t.y, t.z].map(r).join(',') });
+  const url = location.href.split(/[?#]/)[0] + '?' + q + '#' + selected;
+  const done = () => { $('#msg').textContent = 'OBS link copied – add it as a Browser source (see "About OBS" in the menu).'; setTimeout(() => $('#msg').textContent = 'Drag to rotate · Right-drag to pan · Scroll to zoom', 5000); };
+  (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(done, () => prompt('Copy this link for the OBS browser source:', url));
+});
+$('#bObsHelp').addEventListener('click', () => { $('#menu').hidden = true; alert(
+  'OBS: add a "Browser" source and paste the copied link as URL (for the local files, use the file:// path or your GitHub Pages address).\n\n' +
+  '• Width/height: e.g. 1920 × 1080 – the effect stays centred.\n• The background is transparent; glows add light to the scene below like in the game.\n' +
+  '• Sound: tick "Control audio via OBS" to get it as its own audio track.\n• Optional URL settings: &gap=2 (pause in seconds between runs), &zoom=1.5, &speed=0.5, &loop=0, &sound=0, &bg=000000 (solid black instead of transparent).'); });
 resize(); renderList(); setPlayBtn(); loop();
 const start = +location.hash.slice(1) || FX.find(e => e.n === 807)?.n || FX[0].n;
 show(start);
